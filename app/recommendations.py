@@ -107,10 +107,27 @@ def check_version(c, version):
         )
 
 
+async def find_report(uid, prefs, seen, scan):
+    # The same click can continue past a batch with no qualified role. Keep a
+    # per-run page and time ceiling so retries cannot fan out indefinitely.
+    scan["pageBudget"] = 4
+    started = time.monotonic()
+    for _ in range(3):
+        choice, scan = await matching.select(uid, prefs, seen, scan)
+        if choice or (not scan["pool"] and not scan["more"]):
+            break
+        if time.monotonic() - started > 55 or (
+            not scan["pool"] and scan.get("pageBudget", 0) == 0
+        ):
+            break
+    scan.pop("pageBudget", None)
+    return choice, scan
+
+
 async def generate(uid, rid, prefs, seen, scan):
     try:
         choice, scan = await asyncio.wait_for(
-            matching.select(uid, prefs, seen, scan), timeout=190
+            find_report(uid, prefs, seen, scan), timeout=190
         )
         with accounts.database() as db:
             db.execute("BEGIN IMMEDIATE")

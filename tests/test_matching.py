@@ -162,3 +162,23 @@ def test_general_role_never_overrides_required_licence():
     assert matching.role_facts(
         {"title": "사회복지사 모집"}, {"label": "제조 - 생산", "duties": []}
     ) == ["사회복지사 모집 · 제조 - 생산"]
+
+
+def test_one_click_continues_past_an_unsuitable_batch(monkeypatch):
+    from app.recommendations import find_report
+
+    scans = []
+
+    async def batch(uid, prefs, seen, scan):
+        scans.append(scan["pageBudget"])
+        if len(scans) == 1:
+            return None, {"pool": ["candidate"], "more": True, "pageBudget": 0}
+        return {"posting": "candidate"}, {"pool": [], "more": True, "pageBudget": 0}
+
+    monkeypatch.setattr(matching, "select", batch)
+    picked, scan = asyncio.run(find_report(1, {}, set(), {}))
+    assert (
+        picked["posting"] == "candidate"
+        and scans == [4, 0]
+        and "pageBudget" not in scan
+    )

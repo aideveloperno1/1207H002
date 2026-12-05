@@ -299,6 +299,7 @@ async def select(uid, prefs, seen, scan):
         raise ApiError(
             422, "NEEDS_DOCUMENT", "이력서나 포트폴리오를 먼저 등록해 주세요."
         )
+    page_budget = scan.get("pageBudget", 4)
     day = today()
     if scan.get("day") != day.isoformat():
         scan = {"day": day.isoformat(), "page": 1, "pool": [], "more": True}
@@ -307,7 +308,7 @@ async def select(uid, prefs, seen, scan):
     # Keep the other IDs for later runs and never transmit the user's search terms.
     experience_words = set().union(*(words(row["text"]) for row in rows))
     titles = scan.get("titles", {})
-    for _ in range(4):
+    for _ in range(page_budget):
         if len(pool) >= 40 or not scan["more"]:
             break
         n = scan["page"]
@@ -321,6 +322,7 @@ async def select(uid, prefs, seen, scan):
             and i["id"] not in pool
             and prep_roles.availability(i, day) == "접수 중"
         )
+        page_budget -= 1
         scan.update(page=n + 1, more=page["hasNext"])
     pool.sort(key=lambda p: -len(experience_words & words(titles.get(p, ""))))
     scan["titles"] = {p: titles.get(p, "") for p in pool}
@@ -412,7 +414,7 @@ async def select(uid, prefs, seen, scan):
         if not remaining:
             pool = pool[len(ids) :] + failed
             excluded.clear()
-    scan.update(pool=pool, ruledOut=list(excluded))
+    scan.update(pool=pool, ruledOut=list(excluded), pageBudget=page_budget)
     if not choice:
         return None, scan
     c, doc, index = choice
