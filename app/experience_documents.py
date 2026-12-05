@@ -12,7 +12,7 @@ from pydantic import Field
 from pypdf import PdfReader
 from starlette.concurrency import run_in_threadpool
 
-from . import accounts, storage
+from . import accounts, storage, credentials
 from .errors import ApiError
 from .experience_organization import organize
 from .experience_retrieval import MODEL, clean, encode
@@ -243,6 +243,8 @@ async def organize_draft(doc_id: str, body: OrganizeRequest, user=Depends(accoun
         if not pref or not pref[0]:
             raise ApiError(409,"CONSENT","내 정보에서 Gemini 문서 활용에 동의해 주세요.")
     kinds, mode = await organize(doc["chunks"], body.useAI)
+    kinds = ["personal" if credentials.documented(c["text"]) else kind
+             for c,kind in zip(doc["chunks"],kinds,strict=True)]
     with accounts.database() as db:
         db.execute("BEGIN IMMEDIATE")
         updated = db.execute(

@@ -132,7 +132,8 @@ def test_invalid_model_output_is_never_published(monkeypatch):
             matching.decide(
                 [
                     {
-                        "role": {"label": "SQL"},
+                        "role": {"label": "SQL", "requirements": []},
+                        "item": {"title": "SQL 분석가"},
                         "duties": ["분석"],
                         "minutes": None,
                         "schedule": "미확인",
@@ -146,3 +147,18 @@ def test_invalid_model_output_is_never_published(monkeypatch):
     else:
         raise AssertionError("invalid candidate should not be published")
     assert call.await_count == 2
+
+
+def test_general_role_never_overrides_required_licence():
+    from app.credentials import supported
+
+    requirement = ["사회복지, 상담, 특수교육 관련 자격증 소지자"]
+    assert not supported(
+        requirement, [{"text": "반도체 제조 실적 시스템을 개발했습니다."}]
+    )
+    assert not supported(requirement, [{"text": "사회복지사 2급 취득 예정"}])
+    assert supported(requirement, [{"text": "사회복지사 2급 취득"}])
+    assert supported(["사회복지사 자격증 소지자 우대"], [])
+    assert matching.role_facts(
+        {"title": "사회복지사 모집"}, {"label": "제조 - 생산", "duties": []}
+    ) == ["사회복지사 모집 · 제조 - 생산"]
