@@ -1,0 +1,148 @@
+import asyncio
+from unittest.mock import AsyncMock
+
+from app import matching
+from app.errors import ApiError
+
+
+def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
+    docs = [
+        {
+            "id": "chunk1",
+            "document": "doc1",
+            "source": "resume",
+            "kind": "personal",
+            "text": "I developed Python SQL reporting tools.",
+            "vector": None,
+        },
+        {
+            "id": "chunk2",
+            "document": "doc2",
+            "source": "portfolio",
+            "kind": "personal",
+            "text": "I designed SQL dashboards for data analysis.",
+            "vector": None,
+        },
+    ]
+    monkeypatch.setattr(matching, "excerpts", lambda uid: docs)
+    monkeypatch.setattr(matching, "encode", lambda texts, mode: [None] * len(texts))
+
+    async def no_cache(key, fn):
+        return await fn()
+
+    monkeypatch.setattr(matching, "cached", no_cache)
+
+    def opening(k):
+        return {
+            "id": k,
+            "start": "20200101",
+            "end": "20991231",
+            "title": "SQL 분석",
+            "url": "https://example.org/" + k,
+            "company": "공개 기관",
+        }
+
+    async def feed(*args):
+        return {"items": [opening(k) for k in "ABC"], "hasNext": False}
+
+    monkeypatch.setattr(matching.work24, "feed_list", feed)
+
+    async def detail(k):
+        stage = {
+            "start": "2026-12-09T10:00",
+            "end": "2026-12-09T11:00",
+            "required": True,
+            "name": "필기",
+            "role": "",
+        }
+        role = {
+            "id": k,
+            "label": "SQL 분석",
+            "duties": ["Python SQL reporting"],
+            "requirements": [],
+            "preferred": [],
+            "documents": [],
+            "regions": ["서울"],
+            "remote": False,
+        }
+        return {
+            **opening(k),
+            "roles": [role],
+            "stages": [stage] if k == "A" else [],
+            "method": "온라인",
+        }
+
+    monkeypatch.setattr(matching, "detail", detail)
+    monkeypatch.setattr(
+        matching,
+        "calendar_for",
+        AsyncMock(
+            return_value=[{"start": "2026-12-09T10:15", "end": "2026-12-09T10:30"}]
+        ),
+    )
+
+    async def places(item, role):
+        return [{"address": item["id"], "lat": 37, "lng": 127, "confirmed": True}]
+
+    monkeypatch.setattr(matching, "locations", places)
+
+    async def routes(origin, places):
+        return {
+            p["address"]: {"minutes": 10 if p["address"] == origin["closest"] else 30}
+            for p in places
+        }
+
+    monkeypatch.setattr(matching.commute, "routes", routes)
+    payloads = []
+
+    async def model(payload, *args, **kwargs):
+        payloads.append(payload)
+        best = min(payload["jobs"], key=lambda j: j["minutes"])
+        return matching.Pick(option=best["option"], excerpt=1, duty=0)
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture")
+    monkeypatch.setattr(matching.agent, "generate", model)
+
+    async def exercise(closest):
+        report, _ = await matching.select(
+            1,
+            {
+                "origin": "private origin",
+                "point": {"closest": closest},
+                "connected": True,
+            },
+            set(),
+            {},
+        )
+        assert report["posting"] == closest and report["documentId"] == "doc2"
+        jobs = payloads[-1]["jobs"]
+        assert len(jobs) == 2 and "private origin" not in str(payloads[-1])
+        assert "2026-12-09" not in str(payloads[-1])
+
+    asyncio.run(exercise("B"))
+    asyncio.run(exercise("C"))
+
+
+def test_invalid_model_output_is_never_published(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture")
+    call = AsyncMock(return_value=matching.Pick(option=42, excerpt=0, duty=0))
+    monkeypatch.setattr(matching.agent, "generate", call)
+    try:
+        asyncio.run(
+            matching.decide(
+                [
+                    {
+                        "role": {"label": "SQL"},
+                        "duties": ["분석"],
+                        "minutes": None,
+                        "schedule": "미확인",
+                    }
+                ],
+                [{"text": "I analyzed SQL data.", "kind": "personal"}],
+            )
+        )
+    except ApiError as e:
+        assert e.code == "MODEL_OUTPUT"
+    else:
+        raise AssertionError("invalid candidate should not be published")
+    assert call.await_count == 2

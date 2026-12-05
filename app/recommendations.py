@@ -1,0 +1,290 @@
+import asyncio
+import logging
+import time
+from typing import Literal
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, Header
+from pydantic import BaseModel, Field
+
+from . import accounts, matching, reports, storage
+from .errors import ApiError
+
+router = APIRouter(prefix="/api")
+workers = set()
+log = logging.getLogger(__name__)
+
+
+def state_row(db, uid):
+    storage.ensure(db, uid)
+    return db.execute("SELECT * FROM cycles WHERE uid=?", (uid,)).fetchone()
+
+
+def stale_runs(db, uid):
+    db.execute(
+        "UPDATE runs SET state='failed',result=? WHERE uid=? AND state='running' AND until_time<?",
+        (
+            storage.dump({"message": "추천이 중단되었습니다. 다시 시도해 주세요."}),
+            uid,
+            time.time(),
+        ),
+    )
+
+
+def run_view(row):
+    return {"runId": row["id"], "status": row["state"], **storage.load(row["result"])}
+
+
+@router.get("/recommendation-state")
+async def state(user=Depends(accounts.owner)):
+    uid = user["id"]
+    with accounts.database() as db:
+        c = state_row(db, uid)
+        stale_runs(db, uid)
+        active = db.execute(
+            "SELECT * FROM runs WHERE uid=? AND state='running'", (uid,)
+        ).fetchone()
+        pref = db.execute("SELECT * FROM preferences WHERE uid=?", (uid,)).fetchone()
+        doc = db.execute(
+            "SELECT 1 FROM experience_documents WHERE uid=? AND status='active'", (uid,)
+        ).fetchone()
+        return {
+            "cycle": c["cycle"],
+            "version": c["version"],
+            "reportId": c["current_id"],
+            "run": run_view(active) if active else None,
+            "consent": bool(pref["consent"]),
+            "hasDocument": bool(doc),
+            "originPoint": storage.load(pref["point"]) if pref["point"] else None,
+        }
+
+
+class Consent(BaseModel):
+    enabled: bool
+
+
+@router.put("/account/consent")
+def consent(data: Consent, user=Depends(accounts.owner)):
+    with accounts.database() as db:
+        storage.ensure(db, user["id"])
+        db.execute(
+            "UPDATE preferences SET consent=?,profile_version=profile_version+1 WHERE uid=? AND consent<>?",
+            (data.enabled, user["id"], data.enabled),
+        )
+    return {"consent": data.enabled}
+
+
+class Version(BaseModel):
+    expectedVersion: int = Field(ge=0)
+
+
+class Start(Version):
+    mode: Literal["first", "next"]
+
+
+def replay(db, uid, key, action):
+    old = db.execute(
+        "SELECT action,result FROM commands WHERE uid=? AND token=?", (uid, key)
+    ).fetchone()
+    if old and old["action"] != action:
+        raise ApiError(409, "TOKEN", "요청 식별자가 중복되었습니다.")
+    return storage.load(old["result"]) if old else None
+
+
+def remember(db, uid, key, action, result):
+    db.execute(
+        "INSERT INTO commands VALUES(?,?,?,?)", (uid, key, action, storage.dump(result))
+    )
+    return result
+
+
+def check_version(c, version):
+    if c["version"] != version:
+        raise ApiError(
+            409,
+            "STALE",
+            "다른 탭에서 추천 상태가 바뀌었습니다. 현재 공고를 불러와 주세요.",
+        )
+
+
+async def generate(uid, rid, prefs, seen, scan):
+    try:
+        choice, scan = await asyncio.wait_for(
+            matching.select(uid, prefs, seen, scan), timeout=190
+        )
+        with accounts.database() as db:
+            db.execute("BEGIN IMMEDIATE")
+            c = state_row(db, uid)
+            run = db.execute(
+                "SELECT * FROM runs WHERE uid=? AND id=?", (uid, rid)
+            ).fetchone()
+            if not run or run["state"] != "running":
+                return
+            if (
+                run["cycle"] != c["cycle"]
+                or run["version"] != c["version"]
+                or storage.stamp(db, uid) != run["stamp"]
+            ):
+                raise ApiError(
+                    409,
+                    "CHANGED",
+                    "추천 중 내 정보가 바뀌었습니다. 다시 시도해 주세요.",
+                )
+            if choice:
+                if (
+                    matching.prep_roles.availability(choice, matching.today())
+                    != "접수 중"
+                ):
+                    raise ApiError(
+                        409, "CLOSED", "조회 중 마감된 공고입니다. 다시 시도해 주세요."
+                    )
+                report_id = uuid4().hex
+                choice.update(
+                    id=report_id,
+                    createdAt=storage.now(),
+                    originPoint=prefs["point"],
+                    originVersion=prefs["originVersion"],
+                )
+                reports.setup(choice)
+                db.execute(
+                    "INSERT INTO reports VALUES(?,?,?,?,?)",
+                    (
+                        report_id,
+                        uid,
+                        c["cycle"],
+                        choice["posting"],
+                        storage.dump(choice),
+                    ),
+                )
+                db.execute(
+                    "UPDATE cycles SET current_id=? WHERE uid=?", (report_id, uid)
+                )
+                result = {"reportId": report_id}
+                status = "done"
+            else:
+                status = "continue" if scan["pool"] or scan["more"] else "exhausted"
+                result = {
+                    "message": "다음 후보를 이어서 확인할 수 있습니다."
+                    if status == "continue"
+                    else "현재 추천할 공고를 모두 확인했어요."
+                }
+            scan["profileStamp"] = run["stamp"]
+            db.execute(
+                "UPDATE cycles SET version=version+1,scan=? WHERE uid=?",
+                (storage.dump(scan), uid),
+            )
+            db.execute(
+                "UPDATE runs SET state=?,result=? WHERE id=?",
+                (status, storage.dump(result), rid),
+            )
+        if choice:
+            reports.resume(uid, choice)
+    except Exception as exc:
+        log.info("Run unavailable %s %s", rid, type(exc).__name__)
+        result = {
+            "message": exc.message
+            if isinstance(exc, ApiError)
+            else "추천 자료를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요."
+        }
+        with accounts.database() as db:
+            db.execute(
+                "UPDATE runs SET state='failed',result=? WHERE uid=? AND id=? AND state='running'",
+                (storage.dump(result), uid, rid),
+            )
+
+
+@router.post("/recommendation-runs", status_code=202)
+async def start(
+    data: Start,
+    user=Depends(accounts.owner),
+    key: str = Header(alias="Idempotency-Key", min_length=8, max_length=100),
+):
+    uid = user["id"]
+    with accounts.database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        c = state_row(db, uid)
+        old = replay(db, uid, key, data.mode)
+        if old:
+            return old
+        check_version(c, data.expectedVersion)
+        stale_runs(db, uid)
+        existing = db.execute(
+            "SELECT * FROM runs WHERE uid=? AND state='running'", (uid,)
+        ).fetchone()
+        if existing:
+            return remember(db, uid, key, data.mode, {"runId": existing["id"]})
+        if data.mode == "first" and c["current_id"]:
+            return remember(db, uid, key, data.mode, {"reportId": c["current_id"]})
+        pref = db.execute("SELECT * FROM preferences WHERE uid=?", (uid,)).fetchone()
+        if not pref["consent"]:
+            raise ApiError(
+                422, "CONSENT", "내 정보에서 Gemini 추천 활용에 동의해 주세요."
+            )
+        if not db.execute(
+            "SELECT 1 FROM experience_documents WHERE uid=? AND status='active'", (uid,)
+        ).fetchone():
+            raise ApiError(
+                422, "NEEDS_DOCUMENT", "이력서 또는 포트폴리오를 등록해 주세요."
+            )
+        stamp = storage.stamp(db, uid)
+        rid = uuid4().hex
+        db.execute(
+            "INSERT INTO runs(id,uid,cycle,version,stamp,state,until_time) VALUES(?,?,?,?,?,'running',?)",
+            (rid, uid, c["cycle"], c["version"], stamp, time.time() + 205),
+        )
+        result = remember(db, uid, key, data.mode, {"runId": rid})
+        seen = {
+            r[0]
+            for r in db.execute(
+                "SELECT posting FROM reports WHERE uid=? AND cycle=?", (uid, c["cycle"])
+            )
+        }
+        scan = storage.load(c["scan"])
+        if scan.get("profileStamp") != stamp:
+            scan = {}
+        prefs = {
+            "origin": user["origin"],
+            "connected": user["connected"],
+            "originVersion": pref["origin_version"],
+            "point": storage.load(pref["point"]) if pref["point"] else None,
+        }
+    task = asyncio.create_task(generate(uid, rid, prefs, seen, scan))
+    workers.add(task)
+    task.add_done_callback(workers.discard)
+    return result
+
+
+@router.get("/recommendation-runs/{rid}")
+def get_run(rid: str, user=Depends(accounts.owner)):
+    with accounts.database() as db:
+        stale_runs(db, user["id"])
+        row = db.execute(
+            "SELECT * FROM runs WHERE uid=? AND id=?", (user["id"], rid)
+        ).fetchone()
+        if not row:
+            raise ApiError(404, "NOT_FOUND", "추천 요청을 찾지 못했습니다.")
+        return run_view(row)
+
+
+@router.post("/recommendation-cycles/reset")
+def reset(
+    data: Version,
+    user=Depends(accounts.owner),
+    key: str = Header(alias="Idempotency-Key", min_length=8, max_length=100),
+):
+    uid = user["id"]
+    with accounts.database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        c = state_row(db, uid)
+        old = replay(db, uid, key, "reset")
+        if old:
+            return old
+        check_version(c, data.expectedVersion)
+        db.execute(
+            "UPDATE cycles SET current_id=NULL,version=version+1,cycle=cycle+1,scan='{}' WHERE uid=?",
+            (uid,),
+        )
+        db.execute(
+            "UPDATE runs SET state='cancelled' WHERE uid=? AND state='running'", (uid,)
+        )
+        return remember(db, uid, key, "reset", {"cycle": c["cycle"] + 1})

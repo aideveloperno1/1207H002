@@ -1,0 +1,15 @@
+.env*
+.private/
+!.env.example
+.venv/
+.uv-cache/
+.npm-cache/
+.vercel/
+node_modules/
+dist/
+__pycache__/
+.pytest_cache/
+
+playwright-report/
+test-results/
+.ruff_cache/
