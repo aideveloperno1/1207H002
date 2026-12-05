@@ -127,7 +127,6 @@ function Workspace({ page }) {
           return;
         }
         setMessage(v.message || "");
-        setRun(null);
         await refresh();
       } catch (e) {
         if (active) {
