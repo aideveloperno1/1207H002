@@ -320,8 +320,8 @@ async def reserve(data: Reserve, user=Depends(accounts.owner)):
     day = matching.today().isoformat()
     with accounts.database() as db:
         db.execute("BEGIN IMMEDIATE")
-        c = state_row(db, uid)
-        if c["current_id"] != data.reportId or c["version"] != data.expectedVersion:
+        c = db.execute("SELECT * FROM cycles WHERE uid=?", (uid,)).fetchone()
+        if not c or c["current_id"] != data.reportId or c["version"] != data.expectedVersion:
             return {"status": "stale"}
         scan = storage.load(c["scan"])
         stamp = storage.stamp(db, uid)
@@ -345,7 +345,9 @@ async def reserve(data: Reserve, user=Depends(accounts.owner)):
         updated = None
     with accounts.database() as db:
         db.execute("BEGIN IMMEDIATE")
-        c = state_row(db, uid)
+        c = db.execute("SELECT * FROM cycles WHERE uid=?", (uid,)).fetchone()
+        if not c:
+            return {"status": "stale"}
         previous = storage.load(c["scan"])
         if (c["current_id"] != data.reportId or c["version"] != data.expectedVersion
                 or previous.get("reserveLease", {}).get("token") != token):
