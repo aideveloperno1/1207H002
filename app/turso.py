@@ -1,19 +1,7 @@
 """Expose named SQLite rows for the native libSQL driver's tuple results."""
 
 import libsql
-
-
-class NamedRow(tuple):
-    def __new__(cls, values, columns):
-        row = super().__new__(cls, values)
-        row.columns = columns
-        return row
-
-    def keys(self):
-        return self.columns.keys()
-
-    def __getitem__(self, key):
-        return super().__getitem__(self.columns[key] if isinstance(key, str) else key)
+from .sql_rows import NamedRow
 
 
 class Cursor:

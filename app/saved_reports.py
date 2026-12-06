@@ -17,7 +17,7 @@ async def save(rid: str, user=Depends(accounts.owner)):
         row = storage.record(db, uid, rid)
         body = storage.load(row["body"])
         db.execute(
-            "INSERT OR IGNORE INTO saved_reports VALUES(?,?,?,?,?,?)",
+            "INSERT INTO saved_reports VALUES(?,?,?,?,?,?) ON CONFLICT(uid,posting) DO NOTHING",
             (uuid4().hex, uid, body["posting"], rid, row["body"], storage.now()),
         )
         saved = db.execute(

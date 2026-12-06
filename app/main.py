@@ -26,7 +26,7 @@ configure()
 @asynccontextmanager
 async def lifespan(app):
     # Other serverless instances may still be processing these users' runs.
-    if os.getenv("VERCEL") == "1" or os.getenv("TURSO_DATABASE_URL"):
+    if os.getenv("VERCEL") == "1" or os.getenv("SERVICE03_POSTGRES_URL"):
         yield
         return
     with accounts.database() as db:
@@ -77,6 +77,18 @@ async def cache_policy(request, call_next):
 
 @app.get("/api/health")
 def health():
+    if os.getenv("SERVICE03_POSTGRES_URL") or os.getenv("VERCEL") == "1":
+        import psycopg
+
+        try:
+            with accounts.database() as db:
+                ready = db.execute("""SELECT EXISTS(SELECT 1 FROM schema_versions WHERE version=1)
+                                     AND EXISTS(SELECT 1 FROM pg_extension WHERE extname='vector')""").fetchone()[0]
+        except psycopg.Error:
+            ready = False
+        if not ready:
+            raise ApiError(503, "DB_SETUP", "운영 데이터베이스 연결을 확인하고 있습니다.")
+        return {"service": "service03", "status": "ok", "database": "postgresql", "pgvector": True}
     return {"service": "service03", "status": "ok"}
 
 

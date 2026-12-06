@@ -21,15 +21,16 @@ uv run uvicorn app.main:app --host 127.0.0.1 --port 8003
 
 - **추천**에는 고용24 공채속보 조회가 승인된 `WORK24_AUTH_KEY`와 구조화된 응답을 지원하는 `GEMINI_API_KEY`, `GEMINI_MODEL`이 필요하다. 모델 파일은 서비스 전용 `.private/e5`에 설치한다. 파일이 없으면 문단 검색은 키워드로 수행하며 최종 선택은 Gemini가 한다.
 - **교통 및 주변 정보**에는 카카오 REST·지도 JavaScript 키, TMAP 대중교통 키, 국토부 연립·단독·아파트·오피스텔의 매매·임대차 8개 서비스 승인이 필요하다. 착한가격 식당과 숙박 인허가의 공개 자료는 `data/`에 포함된다. 숙소 예약 링크는 업체 일치가 확인된 곳에만 표시한다.
-- **Google** 로그인과 캘린더는 별도로 연결한다. 로컬 콜백 두 개는 `.env.example`과 같은 값으로 등록한다. 캘린더는 기본 캘린더의 바쁜 시간만 조회한다. 서비스 계정과 연결 정보는 독립된 SQLite DB에 저장된다.
+- **Google** 로그인과 캘린더는 별도로 연결한다. 로컬 콜백 두 개는 `.env.example`과 같은 값으로 등록한다. 캘린더는 기본 캘린더의 바쁜 시간만 조회한다.
 - 이미 관리하는 공급자 설정 파일을 재사용할 때는 `SERVICE03_PROVIDER_ENV`에 해당 파일 경로를 지정할 수 있다. 허용 목록의 공급자 키만 메모리에서 읽으며 service03 자체 설정이 우선한다. DB·토큰 저장소·콜백 주소는 공유하지 않는다.
-- 로컬에서는 SQLite 파일에 저장한다. Vercel 운영 환경에서는 전용 Turso DB를 사용해 재배포 후에도 회원 정보와 저장한 보고서를 유지한다.
+- 로컬 기본 저장소는 SQLite 파일이다. `SERVICE03_POSTGRES_URL`을 설정하면 PostgreSQL의 `service03` 스키마를 사용한다. 운영은 이 변수를 요구한다.
 
 ## Vercel 배포
 
 [채용 쇼츠 운영 사이트](https://1207h002.vercel.app)에는 이 저장소의 `main` 브랜치가 배포된다. Vite가 첫 화면을 빌드하고, 같은 도메인의 `/api/` 요청은 FastAPI가 처리한다.
 
-- Vercel Marketplace에서 전용 Turso DB를 Production에 연결하면 `TURSO_DATABASE_URL`과 `TURSO_AUTH_TOKEN`이 등록된다. 첫 DB 요청에서 테이블을 생성한다.
+- PostgreSQL 관리 연결에서 `python -m scripts.migrate_accounts schema`로 스키마와 pgvector를 설치한다. 명령은 `SERVICE03_MIGRATION_URL` 또는 Neon의 직접 연결 환경변수를 읽는다. 운영 앱의 `SERVICE03_POSTGRES_URL`에는 `service03` 스키마의 테이블 읽기·쓰기와 시퀀스 사용 권한을 가진 전용 역할의 TLS 풀링 연결을 등록한다.
+- 기존 Turso 이전에는 같은 명령의 `freeze`, `copy`, `verify`를 순서대로 사용한다. 원본 쓰기를 막은 동안 빈 PostgreSQL 대상에 15개 테이블을 한 트랜잭션으로 복사하고 모든 행을 대조한다. 운영 도메인을 새 배포로 전환한 뒤 로그인과 저장함을 확인한다. 전환을 중단하고 **PostgreSQL에서 운영 쓰기를 받기 전**에 원본을 다시 열 때만 `thaw`를 사용한다.
 - 외부 API 키는 Vercel의 Production 환경변수에 등록하고 `SERVICE03_SECURE_COOKIE=1`을 설정한다. 카카오 지도 JavaScript 키에는 운영 도메인의 Web 플랫폼 등록이 필요하다.
 - Google 로그인을 사용하려면 운영 OAuth 클라이언트를 설정하고 `https://1207h002.vercel.app/api/account/google/callback`을 승인된 리디렉션 URI 및 `GOOGLE_LOGIN_REDIRECT_URI`로 등록한다. 캘린더 연결 주소는 `https://1207h002.vercel.app/api/calendar/callback`이며 환경변수는 `GOOGLE_CALENDAR_REDIRECT_URI`다.
 - Vercel에서는 문서의 관련 경험을 키워드로 추리고 Gemini가 추천 공고를 선택한다. 로컬에서는 선택적으로 E5 임베딩도 사용할 수 있다.

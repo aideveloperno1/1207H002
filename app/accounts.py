@@ -5,7 +5,6 @@ import json
 import os
 import secrets
 import sqlite3
-import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -60,37 +59,25 @@ CREATE INDEX IF NOT EXISTS chunks_document ON experience_chunks(document,seq);
 """
 
 
-_schema_lock = threading.Lock()
-_initialized_urls = set()
-
-
 @contextmanager
 def database():
-    url = os.getenv("TURSO_DATABASE_URL")
+    url = os.getenv("SERVICE03_POSTGRES_URL")
     if url:
-        from .turso import Database
+        from .postgres import database as postgres_database
 
-        token = os.getenv("TURSO_AUTH_TOKEN") or os.getenv("TURSO_DATABASE_AUTH_TOKEN")
-        if not token:
-            raise ApiError(503, "DB_SETUP", "운영 저장소 연결을 준비하고 있습니다.")
-        conn = Database(url, token)
-    else:
-        if os.getenv("VERCEL") == "1":
-            raise ApiError(503, "DB_SETUP", "운영 저장소 연결을 준비하고 있습니다.")
-        path = Path(os.getenv("SERVICE03_DB") or ROOT / ".private" / "accounts.sqlite3")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(path, timeout=10)
-        conn.row_factory = sqlite3.Row
+        with postgres_database(url) as conn:
+            yield conn
+        return
+    if os.getenv("VERCEL") == "1":
+        raise ApiError(503, "DB_SETUP", "운영 저장소 연결을 준비하고 있습니다.")
+    path = Path(os.getenv("SERVICE03_DB") or ROOT / ".private" / "accounts.sqlite3")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=10)
+    conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA foreign_keys=ON")
-        if url:
-            with _schema_lock:
-                if url not in _initialized_urls:
-                    conn.executescript(SCHEMA + storage.SCHEMA)
-                    _initialized_urls.add(url)
-        else:
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.executescript(SCHEMA + storage.SCHEMA)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.executescript(SCHEMA + storage.SCHEMA)
         with conn:
             yield conn
     finally:
@@ -179,7 +166,7 @@ def authenticate(request, response, credentials, register):
     with database() as db:
         db.execute("DELETE FROM attempts WHERE until<=?", (now,))
         db.execute("""INSERT INTO attempts VALUES (?,1,?) ON CONFLICT(bucket)
-                      DO UPDATE SET hits=hits+1""", (bucket, now+300))
+                      DO UPDATE SET hits=attempts.hits+1""", (bucket, now+300))
         hits = db.execute("SELECT hits FROM attempts WHERE bucket=?", (bucket,)).fetchone()[0]
     if hits > 25:
         raise ApiError(429, "TRY_LATER", "잠시 뒤 다시 시도하세요.")
@@ -200,7 +187,7 @@ def authenticate(request, response, credentials, register):
             if not user or not hmac.compare_digest(calculated, user["password_hash"]):
                 raise ApiError(401, "INVALID_LOGIN", "아이디 또는 비밀번호를 확인하세요.")
             uid = user["id"]
-            db.execute("UPDATE attempts SET hits=max(0,hits-1) WHERE bucket=?", (bucket,))
+            db.execute("UPDATE attempts SET hits=CASE WHEN hits>0 THEN hits-1 ELSE 0 END WHERE bucket=?", (bucket,))
         issue_session(db, request, response, uid)
         row = db.execute("""SELECT name,origin,EXISTS(SELECT 1 FROM grants WHERE uid=u.id) AS connected,
                             EXISTS(SELECT 1 FROM google_identities WHERE uid=u.id) AS google_linked

@@ -47,8 +47,8 @@ def load(value):
 
 
 def ensure(db, uid):
-    db.execute("INSERT OR IGNORE INTO preferences(uid) VALUES(?)", (uid,))
-    db.execute("INSERT OR IGNORE INTO cycles(uid) VALUES(?)", (uid,))
+    db.execute("INSERT INTO preferences(uid) VALUES(?) ON CONFLICT(uid) DO NOTHING", (uid,))
+    db.execute("INSERT INTO cycles(uid) VALUES(?) ON CONFLICT(uid) DO NOTHING", (uid,))
 
 
 def stamp(db, uid):

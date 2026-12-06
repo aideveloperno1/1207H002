@@ -129,8 +129,8 @@ def callback(request: Request, state: str="", code: str="", error: str=""):
             uid = identity["uid"]
         else:
             # Reserved name is outside the password-login username alphabet.
-            uid = db.execute("INSERT INTO users(name,salt,password_hash) VALUES(?,X'',X'')",
-                             ("google:"+secrets.token_hex(12),)).lastrowid
+            uid = db.execute("INSERT INTO users(name,salt,password_hash) VALUES(?,?,?) RETURNING id",
+                             ("google:"+secrets.token_hex(12), b"", b"")).fetchone()[0]
         if not identity:
             db.execute("INSERT INTO google_identities(subject,uid) VALUES(?,?)", (sub,uid))
         issue_session(db, request, response, uid)
