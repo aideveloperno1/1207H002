@@ -45,7 +45,7 @@ test("프로필 등록부터 추천, 저장, 재조회, 비교, 초기화까지"
   await expect(page.getByRole("heading", { name: "A 채용" })).toBeVisible();
   await expect(page.getByText("백반 · 6,000원")).toBeVisible();
   await expect(page).toHaveURL(/#report$/);
-  const brand = page.getByRole("link", { name: "일자리 리포트", exact: true });
+  const brand = page.getByRole("link", { name: "일자리 리포트 · 추천 테스트", exact: true });
   const recent = page.getByRole("link", { name: "최근 추천 공고 보기" });
   const starts = [];
   const trackStart = req => {
