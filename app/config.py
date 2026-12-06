@@ -6,7 +6,6 @@ from dotenv import dotenv_values, load_dotenv
 
 ROOT = Path(__file__).resolve().parents[1]
 PROVIDER_KEYS = (
-    "WORK24_AUTH_KEY",
     "LLM_PROVIDER",
     "OPENAI_API_KEY",
     "OPENAI_MODEL",
@@ -25,6 +24,8 @@ PROVIDER_KEYS = (
 
 def configure():
     load_dotenv(ROOT / ".env.local")
+    if not os.getenv("VERCEL") and not os.getenv("SERVICE03_POSTGRES_URL"):
+        load_dotenv(ROOT / ".private" / "job-catalog" / "team-reader.env", override=False)
     shared = os.getenv("SERVICE03_PROVIDER_ENV")
     if shared:
         values = dotenv_values(ROOT / shared, interpolate=False)

@@ -116,8 +116,9 @@ def main(base_url):
         if run["status"] != "done":
             return 1
         report = api("GET", "reports/" + run["reportId"])
+        assert report["posting"].startswith("work24_general:") and report["postingVersion"]
         print(
-            "Work24:",
+            "Neon catalog:",
             report["company"],
             report["title"],
             "role:",

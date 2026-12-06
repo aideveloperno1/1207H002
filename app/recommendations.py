@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, Field
 
-from . import accounts, llm, matching, model_consent, reports, storage, resume_sources
+from . import accounts, job_catalog, llm, matching, model_consent, reports, storage, resume_sources
 from .errors import ApiError
 
 router = APIRouter(prefix="/api")
@@ -155,12 +155,9 @@ async def generate(uid, rid, prefs, seen, scan):
                     "추천 중 내 정보가 바뀌었습니다. 다시 시도해 주세요.",
                 )
             if choice:
-                if (
-                    matching.prep_roles.availability(choice, matching.today())
-                    != "접수 중"
-                ):
+                if not job_catalog.confirm(choice, db):
                     raise ApiError(
-                        409, "CLOSED", "조회 중 마감된 공고입니다. 다시 시도해 주세요."
+                        409, "CLOSED", "조회 중 공고 내용이나 접수 상태가 바뀌었습니다. 다시 시도해 주세요."
                     )
                 report_id = uuid4().hex
                 choice.update(

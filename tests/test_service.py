@@ -204,10 +204,8 @@ def test_matching_calendar_and_location():
     assert matching.schedule([stage], None) == "일정 확인 필요"
     assert matching.schedule([uncertain], []) == "일정 확인 필요"
     assert matching.schedule([stage], []) == "확인된 전형 시간과 겹치지 않음"
-    assert matching.addresses("근무지: 서울 마포구 성암로 189") == [
-        "서울 마포구 성암로 189"
-    ]
-    assert matching.addresses("면접장소: 서울 마포구 성암로 189") == []
+    assert matching.street_address("서울특별시 마포구 성암로 189 (상암동)") == "서울 마포구 성암로 189"
+    assert matching.street_address("서울특별시 종로구 종로 10-2, 3층") == "서울 종로구 종로 10-2"
 
 
 def test_section_failure_and_snapshot(tmp_path, monkeypatch):

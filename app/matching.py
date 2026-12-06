@@ -1,31 +1,26 @@
-"""Select one currently open Work24 role using the owner's evidence and constraints."""
+"""Select one eligible collected vacancy using the owner's evidence and constraints."""
 
 import asyncio
 import re
 from datetime import datetime
 from itertools import zip_longest
-from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field
 import httpx
+from pydantic import BaseModel, Field
 
 from . import (
     accounts,
     agent,
-    llm,
     calendar_api,
     commute,
-    employer_places,
+    credentials,
+    job_catalog,
     kakao_map,
-    prep_roles,
-    work24,
+    llm,
+    resume_sources,
 )
 from .errors import ApiError
-from . import credentials
-from .experience_retrieval import clean, encode, evidence, words, UNSUPPORTED, MODEL
-from . import resume_sources
-from .opening_facts import published_stages
-from .posting_page import read_posting
+from .experience_retrieval import MODEL, UNSUPPORTED, clean, encode, evidence, words
 from .public_cache import cached
 
 
@@ -59,70 +54,11 @@ def excerpts(uid):
                 updates.append((vector, MODEL, row["id"], row["document"]))
         if updates:
             with accounts.database() as db:
-                db.executemany("UPDATE experience_chunks SET vector=?, model=? WHERE id=? AND document=?", updates)
-    return records
-
-
-def official_link(url):
-    try:
-        parts = urlsplit(url or "")
-        return (
-            parts.scheme in {"https", "http"}
-            and bool(parts.hostname)
-            and not parts.username
-        )
-    except ValueError:
-        return False
-
-
-def addresses(text):
-    found = []
-    for match in re.finditer(
-        r"(?:근무\s*(?:지|장소|주소|지역))\s*[:：]\s*([^\n<>;]{2,140})", text
-    ):
-        line = match[1]
-        if re.search(r"예정|미정|변경|면접|배치\s*후", line):
-            continue
-        for address in re.findall(
-            r"([가-힣]+(?:특별시|광역시|도)?\s+(?:[가-힣0-9]+\s+){0,4}[가-힣0-9·]+(?:로|길)\s*\d+(?:-\d+)?)",
-            line,
-        ):
-            found.append(address.strip())
-    return list(dict.fromkeys(found))
-
-
-async def detail(posting):
-    async def fetch():
-        root = await work24.provider_xml(
-            "D21", "dhsOpenEmpInfoDetailRoot", empSeqno=posting
-        )
-        item = prep_roles.parse_roles(posting, root)
-        item["stages"] = [stage for stage, _ in published_stages(root)]
-        item["method"] = prep_roles.cleaned(root, "empRcptMthdCont")
-        nodes = [
-            n
-            for n in root.iter("empRecrListInfo")
-            if prep_roles.cleaned(n, "empRecrNm")
-        ]
-        for role, node in zip(item["roles"], nodes, strict=True):
-            text = (
-                prep_roles.cleaned(node, "jobCont")
-                + "\n"
-                + prep_roles.cleaned(node, "empRecrMemoCont")
-            )
-            role["regions"] = list(
-                filter(
-                    None,
-                    re.split(r"\s*[,/·|]\s*", prep_roles.cleaned(node, "workRegionNm")),
+                db.executemany(
+                    "UPDATE experience_chunks SET vector=?, model=? WHERE id=? AND document=?",
+                    updates,
                 )
-            )
-            role["addresses"] = addresses(text)
-            if len(nodes) == 1:
-                role["addresses"] += addresses(prep_roles.cleaned(root, "recrCommCont"))
-            role["remote"] = bool(re.search("완전\\s*(?:원격|재택)|100%\\s*재택", text))
-        return item
-
-    return await cached(("detail", posting), fetch)
+    return records
 
 
 def role_facts(item, role):
@@ -147,41 +83,41 @@ def rank(items, rows):
             default=0,
         )
         choices.append(
-            ((-len(hits), -overlap, item["end"], item["id"]), item, role, hits)
+            (
+                (-len(hits), -overlap, item["end"] or "99999999", item["id"]),
+                item,
+                role,
+                hits,
+            )
         )
     return sorted(choices, key=lambda x: x[0])
 
 
+def street_address(address):
+    value = " ".join(address.replace("서울특별시", "서울").split())
+    street = re.match(r"^(.+?(?:로|길)\s+\d+(?:-\d+)?)(?=\s|[,.(]|$)", value)
+    return street[1] if street else value
+
+
 async def point_for(address):
+    query = street_address(address)
+    if not 1 <= len(query) <= 150:
+        return None
     try:
-        places = (await kakao_map.places(kakao_map.PlaceSearch(query=address)))[
-            "places"
-        ]
-        return next(
-            (p for p in places if p["address"] == address),
-            places[0] if len(places) == 1 else None,
-        )
+        places = (await kakao_map.places(kakao_map.PlaceSearch(query=query)))["places"]
+        return next((p for p in places if street_address(p["address"]) == query), None)
     except ApiError:
         return None
 
 
 async def locations(item, role):
-    verified = list(dict.fromkeys(role["addresses"]))
-    if not verified and len(item["roles"]) == 1 and official_link(item["url"]):
-        page = await cached(("source", item["id"]), lambda: read_posting(item["url"]))
-        verified = addresses(page or "")
-    inferred = []
-    if not verified and not role["remote"]:
-        inferred, _, _ = await employer_places.employer_candidates(
-            item["company"], {"workplaces": [], "regions": role["regions"]}
-        )
     result = []
-    for address in dict.fromkeys(verified + [p["address"] for p in inferred]):
-        p = await cached(("geocode", address), lambda: point_for(address))
-        if p:
-            result.append({**p, "confirmed": address in verified})
-        if len(result) >= 8:
-            break
+    for address in dict.fromkeys(role["addresses"]):
+        point = await cached(
+            ("geocode", address), lambda address=address: point_for(address)
+        )
+        if point:
+            result.append({**point, "confirmed": True})
     return result
 
 
@@ -233,7 +169,9 @@ class Pick(BaseModel):
 async def decide(options, docs, *, uid=None):
     label = llm.LABELS[llm.provider()]
     if not llm.key():
-        raise ApiError(503, "MODEL_SETUP", f"{label} API 키가 아직 설정되지 않았습니다.")
+        raise ApiError(
+            503, "MODEL_SETUP", f"{label} API 키가 아직 설정되지 않았습니다."
+        )
     payload = {
         "jobs": [
             {
@@ -317,54 +255,20 @@ async def select(uid, prefs, seen, scan):
             422, "NEEDS_DOCUMENT", "이력서나 포트폴리오를 먼저 등록해 주세요."
         )
     page_budget = scan.get("pageBudget", 4)
-    day = today()
-    if scan.get("day") != day.isoformat():
-        scan = {"day": day.isoformat(), "page": 1, "pool": [], "more": True}
-    pool = [p for p in scan["pool"] if p not in seen]
-    # Read a broader public catalog before shortlisting individual job details.
-    # Keep the other IDs for later runs and never transmit the user's search terms.
-    experience_words = set().union(*(words(row["text"]) for row in rows))
-    titles = scan.get("titles", {})
-    for _ in range(page_budget):
-        if len(pool) >= 40 or not scan["more"]:
-            break
-        n = scan["page"]
-        page = await cached(("list", n), lambda: work24.feed_list("openings", "", n))
-        titles.update({i["id"]: i["title"] for i in page["items"] if i["id"]})
-        pool.extend(
-            i["id"]
-            for i in page["items"]
-            if i["id"]
-            and i["id"] not in seen
-            and i["id"] not in pool
-            and prep_roles.availability(i, day) == "접수 중"
+    day = today().isoformat()
+    if scan.get("day") != day or scan.get("catalog") != "general-v1":
+        scan = {"day": day, "catalog": "general-v1", "pool": [], "more": True}
+    pool = [key for key in scan["pool"] if key not in seen]
+    terms = job_catalog.search_terms(rows)
+    while len(pool) < 12 and scan["more"] and page_budget > 0:
+        keys, cursor, more = await asyncio.to_thread(
+            job_catalog.page, terms, scan.get("cursor")
         )
+        pool.extend(key for key in keys if key not in seen and key not in pool)
+        scan.update(cursor=cursor, more=more)
         page_budget -= 1
-        scan.update(page=n + 1, more=page["hasNext"])
-    pool.sort(key=lambda p: -len(experience_words & words(titles.get(p, ""))))
-    scan["titles"] = {p: titles.get(p, "") for p in pool}
     ids = pool[:12]
-    gate = asyncio.Semaphore(3)
-
-    async def get(id):
-        async with gate:
-            return await detail(id)
-
-    results = await asyncio.gather(*(get(id) for id in ids), return_exceptions=True)
-    failed = [pid for pid, value in zip(ids, results) if isinstance(value, Exception)]
-    if failed and len(failed) == len(ids):
-        raise ApiError(
-            502,
-            "DETAIL_UNAVAILABLE",
-            "고용24 상세 공고를 불러오지 못했습니다. 다시 조회해 주세요.",
-        )
-    items = [
-        i
-        for i in results
-        if isinstance(i, dict)
-        and official_link(i["url"])
-        and prep_roles.availability(i, day) == "접수 중"
-    ]
+    items = await asyncio.to_thread(job_catalog.details, ids)
     ranked = await asyncio.to_thread(rank, items, rows)
     # Evaluate every role in the selected batch before declaring its postings unsuitable.
     excluded = set(scan.get("ruledOut", []))
@@ -429,7 +333,7 @@ async def select(uid, prefs, seen, scan):
         excluded.update(c["role"]["id"] for c in options)
         remaining = {role["id"] for _, _, role, _ in ranked} - excluded
         if not remaining:
-            pool = pool[len(ids) :] + failed
+            pool = pool[len(ids) :]
             excluded.clear()
     scan.update(pool=pool, ruledOut=list(excluded), pageBudget=page_budget)
     if not choice:
@@ -444,6 +348,19 @@ async def select(uid, prefs, seen, scan):
     p = selected[0] if selected else None
     item, role = c["item"], c["role"]
     return {
+        **{
+            k: item[k]
+            for k in (
+                "deadlineLabel",
+                "closesAt",
+                "checkedAt",
+                "postingVersion",
+                "conditions",
+                "workplace",
+                "remotePossible",
+            )
+            if k in item
+        },
         "posting": item["id"],
         "title": item["title"],
         "company": item["company"],

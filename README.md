@@ -2,7 +2,7 @@
 
 내 경험과 생활 여건에 맞는 채용공고를 한 건씩 읽고, 마음에 드는 공고를 저장해 비교하는 웹 서비스입니다. 사용 예시와 추천 보고서의 구성을 [채용 쇼츠 기획 소개](./채용%20쇼츠%20기획%20소개.md)에서 볼 수 있습니다.
 
-이력서·포트폴리오에서 검색한 경험, 출발지와 전형 일정을 바탕으로 고용24 공채속보 한 건을 추천한다. 공고·교통·식당·숙박·주거를 같은 보고서에서 읽고, 저장함에서는 2~3건을 비교할 수 있다. 추천 기록을 초기화하면 같은 공고를 다시 추천받을 수 있다. 개발 기준과 인수 시나리오는 [구현계획](./구현계획.md)에 있다.
+이력서·포트폴리오에서 검색한 경험, 출발지와 전형 일정을 바탕으로 Neon에 적재한 서울 일반 채용공고 한 건을 추천한다. 공고·교통·식당·숙박·주거를 같은 보고서에서 읽고, 저장함에서는 2~3건을 비교할 수 있다. 추천 기록을 초기화하면 같은 공고를 다시 추천받을 수 있다. 개발 기준과 인수 시나리오는 [구현계획](./구현계획.md)에 있다.
 
 ## 로컬 실행
 
@@ -21,7 +21,7 @@ uv run uvicorn app.main:app --host 127.0.0.1 --port 8003
 
 환경 파일은 최초 한 번 만들고 실제 키를 입력한다. 이미 만든 파일은 유지한다. 로컬 주소는 [일자리 리포트](http://127.0.0.1:8003)다. 개발 중 Vite 서버를 사용할 때는 별도 터미널에서 `npm run dev`를 실행한다.
 
-- **추천**에는 고용24 공채속보용 `WORK24_AUTH_KEY`와 개발자 API 키가 필요하다. service03의 `.env.local` 또는 Vercel Production 환경변수에 `OPENAI_API_KEY` 또는 `ANTHROPIC_API_KEY`를 설정한다. 한 키만 있으면 해당 제공자를 사용하고, 두 키가 있으면 OpenAI를 사용한다. `LLM_PROVIDER=openai` 또는 `LLM_PROVIDER=anthropic`으로 고정할 수 있다.
+- **추천**에는 Neon 공고 뷰 `job_catalog.recommendable_jobs_v1`의 조회 권한과 AI 제공자의 API 키가 필요하다. 운영에서는 `SERVICE03_POSTGRES_URL`, 로컬에서는 `JOB_CATALOG_READ_URL` 또는 `.private/job-catalog/team-reader.env`를 사용한다. service03의 `.env.local` 또는 Vercel Production 환경변수에 `OPENAI_API_KEY` 또는 `ANTHROPIC_API_KEY`를 설정한다. 한 키만 있으면 해당 제공자를 사용하고, 두 키가 있으면 OpenAI를 사용한다. `LLM_PROVIDER=openai` 또는 `LLM_PROVIDER=anthropic`으로 고정할 수 있다.
 - 기본 모델은 GPT `gpt-6-luna`, Claude `claude-sonnet-5-5`다. 발급받은 키에 지정된 모델이 있으면 `OPENAI_MODEL` 또는 `ANTHROPIC_MODEL`에 입력한다. 공식 OpenAI Responses API와 Anthropic Messages API용 키를 지원한다. 추천·문서 분류는 구조화 출력을, 숙소 유형 출처 조회는 웹 검색 도구를 사용한다. 환경변수를 바꾼 뒤 로컬 서버를 재시작하거나 Vercel에서 재배포한다.
 - **교통 및 주변 정보**에는 카카오 REST·지도 JavaScript 키, TMAP 대중교통 키, 국토부 연립·단독·아파트·오피스텔의 매매·임대차 8개 서비스 승인이 필요하다. 착한가격 식당과 숙박 인허가의 공개 자료는 `data/`에 포함된다. 숙소 예약 링크는 업체 일치가 확인된 곳에만 표시한다.
 - **Google** 로그인과 캘린더는 별도로 연결한다. 로컬 콜백 두 개는 `.env.example`과 같은 값으로 등록한다. 캘린더는 기본 캘린더의 바쁜 시간만 조회한다.

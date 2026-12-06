@@ -43,12 +43,9 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
             "company": "공개 기관",
         }
 
-    async def feed(*args):
-        return {"items": [opening(k) for k in "ABC"], "hasNext": False}
+    monkeypatch.setattr(matching.job_catalog, "page", lambda terms, cursor: (list("ABC"), None, False))
 
-    monkeypatch.setattr(matching.work24, "feed_list", feed)
-
-    async def detail(k):
+    def detail(k):
         stage = {
             "start": "2026-12-09T10:00",
             "end": "2026-12-09T11:00",
@@ -73,7 +70,7 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
             "method": "온라인",
         }
 
-    monkeypatch.setattr(matching, "detail", detail)
+    monkeypatch.setattr(matching.job_catalog, "details", lambda keys: [detail(k) for k in keys])
     monkeypatch.setattr(
         matching,
         "calendar_for",

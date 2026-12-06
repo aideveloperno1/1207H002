@@ -38,7 +38,7 @@ def listing(user=Depends(accounts.owner)):
         ):
             b = storage.load(row["body"])
             items.append(
-                {k: b[k] for k in ("title", "company", "role", "end")}
+                {k: b[k] for k in ("title", "company", "role", "end", "deadlineLabel", "closesAt") if k in b}
                 | {"id": row["id"], "savedAt": row["saved_at"]}
             )
         return {"items": items}

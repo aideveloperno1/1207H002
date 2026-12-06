@@ -88,7 +88,8 @@ export default function JobReport({
         </div>
         <h1>{b.title}</h1>
         <div className="report-date">
-          접수 {date(b.start)} ~ {date(b.end)}
+          {b.deadlineLabel ? "접수 마감 · " + b.deadlineLabel : `접수 ${date(b.start)} ~ ${date(b.end)}`}
+          {b.checkedAt && <small> · 공고 확인 {when(b.checkedAt)}</small>}
         </div>
         {b.intro && <p className="intro">{b.intro}</p>}
         <a
@@ -104,7 +105,8 @@ export default function JobReport({
       <section className="report-section">
         <h2>공고 주요 내용</h2>
         <List title="담당 업무" rows={b.duties} />
-        <List title="필수 자격" rows={b.requirements} />
+        <List title="근무 조건" rows={b.conditions} />
+        <List title="지원 자격" rows={b.requirements} />
         <List title="우대 사항" rows={b.preferred} />
         <List title="제출 서류" rows={b.documents} />
         {b.method && (
@@ -123,10 +125,11 @@ export default function JobReport({
         <p>
           {b.remote
             ? "원격 근무"
-            : b.destination?.address ||
+            : b.destination?.address || b.workplace ||
               b.regions.join(" · ") ||
               "상세 주소 미확인"}
         </p>
+        {b.remotePossible && <p>재택근무 가능</p>}
         {!readonly && !b.remote && (
           <>
             <div className="pills">

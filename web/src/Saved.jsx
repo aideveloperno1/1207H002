@@ -29,9 +29,9 @@ function Comparison({ items }) {
   const rows = [
     ["직무", (b) => b.role],
     ["담당 업무", (b) => b.duties.slice(0, 2).join(" · ") || "미확인"],
-    ["마감일", (b) => date(b.end)],
+    ["마감일", (b) => b.deadlineLabel || date(b.end)],
     ["전형 일정", (b) => b.schedule],
-    ["조회 근무지", (b) => b.destination?.address || "미확인"],
+    ["조회 근무지", (b) => b.destination?.address || b.workplace || "미확인"],
     [
       "편도 통근",
       (b) =>
@@ -248,7 +248,7 @@ export default function Saved({ api }) {
                   <div>
                     <small>
                       {b.company} ·{" "}
-                      {date(b.end) < kstDay ? "마감" : date(b.end) + " 마감"}
+                      {b.closesAt && Date.parse(b.closesAt) <= Date.now() ? "마감" : b.deadlineLabel || (date(b.end) < kstDay ? "마감" : date(b.end) + " 마감")}
                     </small>
                     <button
                       className="title-link"
