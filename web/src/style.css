@@ -449,7 +449,43 @@ th {
   margin: 16px 0;
 }
 .origin-map-editor input {
-  min-width: 12rem;
+  width: 100%;
+}
+.origin-map-editor .job-search label {
+  flex: 1 1 15rem;
+  min-width: 0;
+}
+.origin-map-editor .job-search {
+  align-items: end;
+  margin-bottom: .5rem;
+}
+.street-picker {
+  isolation: isolate;
+}
+.picker-pin::before {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  border: 2px solid white;
+  border-radius: 50% 50% 50% 0;
+  background: #31698a;
+  transform: rotate(-45deg);
+  box-shadow: 0 1px 4px #173a3d80;
+}
+.picker-pin.is-selected::before {
+  background: var(--green);
+}
+.origin-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+  margin: .75rem 0;
+}
+.origin-confirm p {
+  margin: 0;
 }
 .visit-map-label,
 .origin-map-label,

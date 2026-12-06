@@ -7,7 +7,6 @@ export default function Profile({ state, refresh }) {
   const [docs, setDocs] = useState([]),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
-  const [map, setMap] = useState(false);
   const [consent, setConsent] = useState(!!state.consent);
   useEffect(() => setConsent(!!state.consent), [state.consent]);
   const api = (path, method, body) =>
@@ -143,32 +142,28 @@ export default function Profile({ state, refresh }) {
       </section>
       <section className="panel">
         <h2>기본 출발지</h2>
-        <p>{account.origin || "집이나 자주 출발하는 장소를 선택하세요."}</p>
-        <button onClick={() => setMap(!map)}>
-          {map ? "지도 닫기" : "지도에서 선택"}
-        </button>
+        {account.origin && <p>저장된 출발지 · {account.origin}</p>}
+        <OriginMapEditor
+          key={JSON.stringify([account.user, account.origin, state.originPoint])}
+          seed={state.originPoint}
+          confirmLabel="출발지 저장"
+          saving={busy}
+          onConfirm={(p) =>
+            act(() => api("account/origin", "PUT", {
+              origin: p.address,
+              lat: p.lat,
+              lng: p.lng,
+            }))
+          }
+        />
         {account.origin && (
           <button
             className="link"
+            disabled={busy}
             onClick={() => act(() => api("account/origin", "DELETE"))}
           >
             출발지 삭제
           </button>
-        )}
-        {map && (
-          <OriginMapEditor
-            seed={state.originPoint}
-            onConfirm={(p) =>
-              act(async () => {
-                await api("account/origin", "PUT", {
-                  origin: p.address,
-                  lat: p.lat,
-                  lng: p.lng,
-                });
-                setMap(false);
-              })
-            }
-          />
         )}
       </section>
       <section className="panel">

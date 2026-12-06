@@ -30,7 +30,7 @@ const none = [];
 
 export default function LocationMap({destination, origin, route, apiKey, candidates=none, restaurants=none,
   lodgings=none,selectedLodging='',onLodging,
-  onLocation, onCandidate, onRestaurant, selected='', onKey, label='방문지 지도'}){
+  onLocation, onCandidate, onRestaurant, selected='', onKey, label='방문지 지도', fallback}){
   const container = useRef(null), buttons = useRef(new Map());
   const [view,setView] = useState(null), [failed,setFailed] = useState(false);
   const stops=useMemo(()=>routeStops(route?.legs || none),[route]);
@@ -160,6 +160,7 @@ export default function LocationMap({destination, origin, route, apiKey, candida
       view.map.setCenter(new view.maps.LatLng(place.lat,place.lng));
     }else if(lodgings.length)fitRoute.current?.();
   },[view,selected,selectedLodging,lodgings,onLodging,restaurants,destination,origin,candidates,onCandidate,onLocation,onRestaurant]);
+  if (failed && fallback) return fallback;
   return <>{failed&&<p role="status">지도를 불러오지 못했습니다. 주소와 목록에서 위치를 확인하세요.</p>}
     <div hidden={failed} ref={container} className="kakao-canvas" role="region" aria-label={label}/>
     {route&&!failed&&<div className="route-map-key">

@@ -1,6 +1,7 @@
-import React,{useCallback,useEffect,useRef,useState} from 'react';
+import React,{lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
 import {fetchJson} from './api.js';
 import LocationMap from './LocationMap.jsx';
+const OpenStreetPicker = lazy(() => import('./OpenStreetPicker.jsx'));
 
 export function useOriginEditor(seed){
   const [query,setQuery]=useState(seed?.address||''),[places,setPlaces]=useState([]);
@@ -46,7 +47,7 @@ export function useOriginEditor(seed){
   return {point,places,query,message,pending,key,setKey,edit,begin,search,choosePlace,chooseLocation};
 }
 
-export function OriginFields({editor,onConfirm,children,label="출발지"}){
+export function OriginFields({editor,onConfirm,children,label="출발지",confirmLabel,saving,unchanged}){
   const {query,edit,search,places,point,choosePlace,message,pending,key}=editor;
   return <div className="origin-map-editor">
     <form className="inline job-search" onSubmit={search}>
@@ -54,21 +55,26 @@ export function OriginFields({editor,onConfirm,children,label="출발지"}){
         placeholder="예: 서울시청 또는 세종대로 110" onChange={e=>edit(e.target.value)}/></label>
       <button disabled={!query.trim()}>카카오 주소 검색</button>
     </form>
-    <small>지도에서 지점을 누르거나 검색 결과의 핀을 선택하세요.</small>
+    <small>지도에서 지점을 누르거나 주소를 검색해 선택하세요.</small>
     {children}
     {message&&<p role="status">{message}</p>}
-    {point?.address&&<div className="origin-confirm" aria-live="polite"><div><strong>{point.name}</strong>
-      {point.name!==point.address&&<p>{point.address}</p>}</div>
-      <button type="button" className="primary" disabled={pending} onClick={()=>onConfirm(point,key)}>이 위치 선택</button></div>}
+    {point?.address&&!unchanged&&<div className="origin-confirm" aria-live="polite"><div><strong>{point.name||point.address}</strong>
+      {point.name&&point.name!==point.address&&<p>{point.address}</p>}</div>
+      <button type="button" className="primary" disabled={pending||saving} onClick={()=>onConfirm(point,key)}>{confirmLabel}</button></div>}
     {places.length>0&&<div className="map-choices">{places.map((p,i)=><button key={i} type="button"
       aria-pressed={p===point} onClick={()=>choosePlace(p)}>{p.name}{p.name!==p.address&&<small>{p.address}</small>}</button>)}</div>}
   </div>;
 }
 
-export default function OriginMapEditor({seed,onConfirm,label="출발지"}){
+export default function OriginMapEditor({seed,onConfirm,label="출발지",confirmLabel="이 위치 선택",saving=false}){
   const editor=useOriginEditor(seed);
-  return <OriginFields editor={editor} onConfirm={onConfirm} label={label}>
+  const unchanged=!!seed && seed.address===editor.point?.address && seed.lat===editor.point?.lat && seed.lng===editor.point?.lng;
+  return <OriginFields editor={editor} onConfirm={onConfirm} label={label} confirmLabel={confirmLabel} saving={saving} unchanged={unchanged}>
     <LocationMap origin={editor.point} candidates={editor.places} onCandidate={editor.choosePlace}
-      onLocation={editor.chooseLocation} onKey={editor.setKey} label={label+" 선택 지도"}/>
+      onLocation={editor.chooseLocation} onKey={editor.setKey} label={label+" 선택 지도"}
+      fallback={<Suspense fallback={<p role="status">지도를 여는 중…</p>}>
+        <OpenStreetPicker point={editor.point} places={editor.places} onPlace={editor.choosePlace}
+          onLocation={editor.chooseLocation} label={label+" 선택 지도"}/>
+      </Suspense>}/>
   </OriginFields>;
 }
