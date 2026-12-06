@@ -12,14 +12,17 @@ def test_full_account_flow(tmp_path, monkeypatch):
     monkeypatch.setenv("SERVICE03_DB", str(tmp_path / "service.db"))
     entered, released = asyncio.Event(), asyncio.Event()
 
+    model_batches = []
+
     async def provider(uid, prefs, seen, scan):
+        model_batches.append(set(seen))
         entered.set()
         await released.wait()
         key = next((s for s in "ABCD" if s not in seen), None)
         if not key:
             return None, {"pool": [], "more": False}
         doc = matching.excerpts(uid)[0]
-        return {
+        report = {
             "posting": key,
             "title": key,
             "role": "개발",
@@ -41,7 +44,14 @@ def test_full_account_flow(tmp_path, monkeypatch):
             "preferred": [],
             "method": "",
             "initialTransit": None,
-        }, {"pool": [], "more": True}
+        }
+        queue = []
+        if key == "A":
+            for posting, end in [("closed", "20000101"), ("B", "20991231")]:
+                draft = {**report, "posting": posting, "end": end, "title": posting}
+                draft.pop("intro")
+                queue.append({"report": draft, "chunk": doc["id"], "fact": "개발"})
+        return report, {"pool": ["B", "C"], "more": True, "day": matching.today().isoformat(), "prepared": queue}
 
     monkeypatch.setattr(matching, "select", provider)
 
@@ -148,7 +158,7 @@ def test_full_account_flow(tmp_path, monkeypatch):
                 "savedId"
             ] == sa
             b = await next_report()
-            assert b["posting"] == "B"
+            assert b["posting"] == "B" and len(model_batches) == 1
             cc = await next_report()
             assert (
                 cc["posting"] == "C"
@@ -178,6 +188,12 @@ def test_full_account_flow(tmp_path, monkeypatch):
             assert len((await c.get("/api/saved")).json()["items"]) == 2
             new = await next_report()
             assert new["posting"] == "A" and new["savedId"] == sa
+            batch_count = len(model_batches)
+            (await c.put("/api/account/origin", json={
+                "origin": "다른 출발지", "lat": 37.55, "lng": 126.95,
+            })).raise_for_status()
+            changed = await next_report()
+            assert changed["posting"] == "B" and len(model_batches) == batch_count + 1
             await c.delete(doc + "?version=" + str(active["version"]))
             await c.delete("/api/account/origin")
             old = (await c.get("/api/saved/" + sa)).json()
