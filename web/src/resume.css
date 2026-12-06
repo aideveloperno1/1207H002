@@ -148,16 +148,30 @@
     "Apple SD Gothic Neo",
     sans-serif;
 }
+.output-paper > h1 {
+  font-size: 24pt;
+  margin: 0;
+}
 .output-paper h2 {
-  font-size: 12pt;
+  font-size: 14pt;
+  color: #265c50;
   margin: 12pt 0 4pt;
 }
-.output-paper .person-name {
-  font-size: 15pt;
+.output-paper .resume-role {
+  color: #265c50;
+  font-weight: 700;
+  font-size: 14pt;
 }
-.output-paper h3,
-.output-paper small {
-  font-size: 10.5pt;
+.output-paper section h3 {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 11.5pt;
+}
+.output-paper small, .output-paper .resume-meta {
+  font-size: 9.5pt;
+  font-weight: normal;
+  color: #4f5b65;
 }
 .output-paper p {
   margin: 3pt 0;
@@ -214,14 +228,11 @@
     max-width: none;
     width: 100%;
   }
-  .output-paper > h1 {
-    font-size: 20pt;
-  }
   .output-paper section {
     margin: 0;
   }
   .output-paper h2,
-  .output-paper h3 {
+  .output-paper h3, .output-paper .resume-meta {
     break-after: avoid;
   }
   .output-paper tr {

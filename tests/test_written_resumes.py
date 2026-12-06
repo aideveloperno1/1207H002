@@ -153,3 +153,26 @@ def test_written_resume_lifecycle_and_pdf_coexistence(tmp_path, monkeypatch):
         c.delete(BASE, params={"id": draft["id"], "version": 2}).raise_for_status()
         assert c.get(BASE).json()["resume"] is None
         assert c.get("/api/account/experience-documents/" + pdf["id"]).is_success
+
+
+def test_export_prioritizes_experience_and_keeps_project_heading_with_tools():
+    from docx import Document
+    from app.resume_layout import presentation
+    from app.resume_word import create_docx
+
+    body = {"basic": {"name": "가상 지원자", "role": "데이터 분석", "intro": "소개" * 125},
+            "sections": {
+                "projects": [{"title": "분석 프로젝트", "tools": "SQL", "contribution": "데이터 검증"}],
+                "employment": [{"org": "가상 기관", "duties": "지표 산출"}],
+                "certificates": [{"title": "분석 자격", "org": "발급 기관", "expires": "2028-01-01"}],
+            }}
+    view = presentation(body, dict(phone=False, email=False, school=False, links=False))
+    document = Document(BytesIO(create_docx(view)))
+    paragraphs = [p.text for p in document.paragraphs]
+    assert paragraphs[:2] == ["가상 지원자", "데이터 분석"]
+    assert paragraphs.index("가상 기관") < paragraphs.index("분석 프로젝트")
+    assert paragraphs[-1] == body["basic"]["intro"]
+    start = paragraphs.index("분석 프로젝트")
+    assert paragraphs[start:start + 3] == ["분석 프로젝트", "SQL", "데이터 검증"]
+    assert all(p.paragraph_format.keep_with_next for p in document.paragraphs[start:start + 2])
+    assert [c.text for c in document.tables[0].rows[1].cells] == ["분석 자격", "발급 기관", "2028-01-01"]

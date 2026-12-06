@@ -123,6 +123,13 @@ def join(*parts):
     return " · ".join(x for x in parts if x)
 
 
+TABLES = {
+    "education": (("date", "재학 기간"), ("title", "학교 및 전공"), ("state", "학적 상태")),
+    "certificates": (("date", "취득·응시일"), ("title", "자격·시험명"), ("org", "발급기관"), ("state", "등급·점수"), ("expires", "유효기간")),
+}
+NOTE_LABELS = {"contribution": "", "duties": "", "summary": "", "usage": "", "result": "성과"}
+
+
 def presentation(body, visibility):
     basic = body["basic"].copy()
     hidden = {
@@ -171,23 +178,42 @@ def presentation(body, visibility):
             notes = []
             for f in spec["fields"]:
                 k = f["key"]
-                if k in ("hours", "expires", "tools") or f["type"] == "long":
-                    if row.get(k):
-                        notes.append({"label": f["label"], "text": row[k]})
+                if row.get(k) and (k == "hours" or f["type"] == "long" and k != "tools"):
+                    notes.append({"key": k, "label": NOTE_LABELS.get(k, f["label"]), "text": row[k]})
             link = row.get("url", "")
-            if when or summary or state or notes or link:
+            if when or summary or state or notes or link or row.get("tools") or row.get("expires"):
+                title = summary
+                meta = ""
+                if key == "projects":
+                    title = row.get("title", "")
+                    meta = join(row.get("type"), state, row.get("tools"))
+                elif key == "certificates":
+                    title = row.get("title", "")
+                else:
+                    meta = state
                 rows.append(
                     {
                         "date": when,
-                        "title": summary,
+                        "title": title,
+                        "meta": meta,
+                        "org": row.get("org", ""),
+                        "expires": row.get("expires", ""),
                         "state": state,
                         "notes": notes,
                         "url": link,
                     }
                 )
         if rows:
-            sections.append({"key": key, "label": spec["label"], "rows": rows})
-    return {"basic": basic, "sections": sections}
+            columns = [(k, label) for k, label in TABLES.get(key, ()) if any(r[k] for r in rows)]
+            sections.append({"key": key, "label": spec["label"], "rows": rows, "columns": columns})
+    has_job = any(s["key"] == "employment" for s in sections)
+    order = ["employment", "projects", "skills", "training"] if has_job else ["projects", "training", "skills"]
+    order += ["education", "certificates", "awards", "links"]
+    sections.sort(key=lambda section: order.index(section["key"]))
+    intro = basic.get("intro", "")
+    # A full-length introduction belongs below experience even when pasted into the short bio field.
+    trailing_intro = basic.pop("intro") if sections and (len(intro) > 240 or len(intro.splitlines()) > 3) else ""
+    return {"basic": basic, "sections": sections, "trailingIntro": trailing_intro}
 
 
 EVIDENCE = {
