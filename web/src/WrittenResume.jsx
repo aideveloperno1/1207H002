@@ -137,6 +137,7 @@ export default function WrittenResume({ user, consent, refresh }) {
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
   const [conflict, setConflict] = useState(false);
+  const [footerFeedback, setFooterFeedback] = useState(false);
   const api = (path, method, body) => accountApi(path, method, body, user);
   const dirty =
     JSON.stringify(draft.body) !==
@@ -187,9 +188,10 @@ export default function WrittenResume({ user, consent, refresh }) {
       window.removeEventListener("beforeunload", close);
     };
   }, [dirty]);
-  async function act(fn) {
+  async function act(fn, fromFooter = false) {
     if (lock.current) return;
     lock.current = true;
+    setFooterFeedback(fromFooter);
     setBusy(true);
     setError("");
     setMessage("");
@@ -216,7 +218,10 @@ export default function WrittenResume({ user, consent, refresh }) {
     }));
   }
   async function save() {
-    if (!dirty && draft.version) return draft;
+    if (!dirty && draft.version) {
+      setMessage("변경 내용이 모두 저장되어 있습니다.");
+      return draft;
+    }
     const next = await api(base, "PUT", {
       id: draft.id,
       version: draft.version,
@@ -299,17 +304,22 @@ export default function WrittenResume({ user, consent, refresh }) {
         i < 4 || extra.includes(s.key) || draft.body.sections[s.key]?.length,
     ) || [];
   const remaining = schema?.filter((s) => !active.includes(s)) || [];
+  const feedback = (
+    <>
+      {error && <p role="alert">{error}</p>}
+      {message && !dirty && <p role="status">{message}</p>}
+      {(conflict || (!schema && error)) && (
+        <button onClick={() => act(reload, footerFeedback)}>최신 내용 다시 불러오기</button>
+      )}
+    </>
+  );
   return (
     <main className="page resume-workspace">
       <div className="resume-controls">
         <a href="#profile" className="back">
           ← 내 정보
         </a>
-        {error && <p role="alert">{error}</p>}
-        {message && <p role="status">{message}</p>}
-        {(conflict || (!schema && error)) && (
-          <button onClick={() => act(reload)}>최신 내용 다시 불러오기</button>
-        )}
+        {!footerFeedback && feedback}
         {schema && (
           <div className="resume-toolbar">
             <div>
@@ -534,6 +544,12 @@ export default function WrittenResume({ user, consent, refresh }) {
                 </button>
               </div>
             )}
+            <div className="resume-save-footer">
+              <div>{footerFeedback && feedback}</div>
+              <button type="button" className="primary" disabled={busy} onClick={() => act(save, true)}>
+                이력서 저장
+              </button>
+            </div>
           </fieldset>
         )
       )}

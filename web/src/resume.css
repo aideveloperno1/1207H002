@@ -113,6 +113,20 @@
 .resume-bottom {
   margin-top: 0.8rem;
 }
+.resume-save-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+.resume-save-footer p {
+  margin: 0;
+}
+.resume-save-footer button.primary {
+  margin-left: auto;
+}
 .visibility {
   margin: 0 0 12px;
   border: 1px solid #cdd6ce;
@@ -166,6 +180,9 @@
   margin: 0.55em 0;
 }
 @media (max-width: 600px) {
+  .resume-save-footer button.primary {
+    width: 100%;
+  }
   .resume-grid {
     grid-template-columns: minmax(0, 1fr);
   }
