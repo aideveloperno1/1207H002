@@ -36,42 +36,49 @@ def run_view(row):
     return {"runId": row["id"], "status": row["state"], **storage.load(row["result"])}
 
 
+def read_state(db, uid, provider):
+    return db.execute(
+        f"""SELECT c.cycle,c.version,c.current_id,p.point,
+        r.id AS run_id,r.result AS run_result,w.id AS written_id,w.version AS written_version,w.updated_at,
+        portfolio.id AS portfolio_id,portfolio.version AS portfolio_version,
+        coalesce(s.source,'pdf') AS source,
+        EXISTS(SELECT 1 FROM model_consents WHERE uid=c.uid AND provider=?) AS consent,
+        EXISTS(SELECT 1 FROM experience_documents d WHERE d.uid=c.uid AND {resume_sources.ELIGIBLE}) AS eligible,
+        EXISTS(SELECT 1 FROM experience_documents WHERE uid=c.uid AND kind='resume' AND status='active') AS pdf
+        FROM cycles c JOIN preferences p ON p.uid=c.uid
+        LEFT JOIN runs r ON r.uid=c.uid AND r.state='running' AND r.until_time>=?
+        LEFT JOIN written_resumes w ON w.uid=c.uid
+        LEFT JOIN resume_source_preferences s ON s.uid=c.uid
+        LEFT JOIN experience_documents portfolio ON portfolio.uid=c.uid
+            AND portfolio.kind='portfolio' AND portfolio.status IN ('active','paused')
+        WHERE c.uid=?""", (provider, time.time(), uid)
+    ).fetchone()
+
+
 @router.get("/recommendation-state")
-async def state(user=Depends(accounts.owner)):
-    uid = user["id"]
+def state(user=Depends(accounts.owner), include_report: bool = False):
+    uid, provider = user["id"], llm.provider()
     with accounts.database() as db:
-        c = state_row(db, uid)
-        stale_runs(db, uid)
-        active = db.execute(
-            "SELECT * FROM runs WHERE uid=? AND state='running'", (uid,)
-        ).fetchone()
-        pref = db.execute("SELECT * FROM preferences WHERE uid=?", (uid,)).fetchone()
-        doc = db.execute(
-            f"SELECT 1 FROM experience_documents d WHERE d.uid=? AND {resume_sources.ELIGIBLE}", (uid,)
-        ).fetchone()
-        written = db.execute("SELECT id,version,updated_at FROM written_resumes WHERE uid=?", (uid,)).fetchone()
-        pdf = db.execute(
-            "SELECT 1 FROM experience_documents WHERE uid=? AND kind='resume' AND status='active'", (uid,)
-        ).fetchone()
-        portfolio = db.execute(
-            "SELECT id,version FROM experience_documents WHERE uid=? AND kind='portfolio' AND status IN ('active','paused')", (uid,)
-        ).fetchone()
-        return {
-            "cycle": c["cycle"],
-            "version": c["version"],
-            "reportId": c["current_id"],
-            "run": run_view(active) if active else None,
-            "consent": model_consent.allowed(db, uid),
-            "provider": llm.provider(),
-            "providerLabel": llm.LABELS[llm.provider()],
-            "hasDocument": bool(doc),
-            "resumeSource": resume_sources.source(db, uid),
-            "writtenUpdated": written["updated_at"] if written else None,
-            "writtenRevision": {"id": written["id"], "version": written["version"]} if written else None,
-            "hasResumePdf": bool(pdf),
-            "portfolioRevision": dict(portfolio) if portfolio else None,
-            "originPoint": storage.load(pref["point"]) if pref["point"] else None,
-        }
+        row = read_state(db, uid, provider)
+        if row is None:
+            storage.ensure(db, uid)
+            row = read_state(db, uid, provider)
+        extra = {}
+        if include_report and row["current_id"]:
+            body = storage.load(storage.record(db, uid, row["current_id"])["body"])
+            extra["report"] = reports.view(db, uid, body)
+    return {
+        **extra,
+        "cycle": row["cycle"], "version": row["version"], "reportId": row["current_id"],
+        "run": {"runId": row["run_id"], "status": "running", **storage.load(row["run_result"])} if row["run_id"] else None,
+        "consent": bool(row["consent"]), "provider": provider, "providerLabel": llm.LABELS[provider],
+        "hasDocument": bool(row["eligible"]), "resumeSource": row["source"],
+        "writtenUpdated": row["updated_at"],
+        "writtenRevision": {"id": row["written_id"], "version": row["written_version"]} if row["written_id"] else None,
+        "hasResumePdf": bool(row["pdf"]),
+        "portfolioRevision": {"id": row["portfolio_id"], "version": row["portfolio_version"]} if row["portfolio_id"] else None,
+        "originPoint": storage.load(row["point"]) if row["point"] else None,
+    }
 
 
 class Consent(BaseModel):
@@ -211,6 +218,7 @@ async def generate(uid, rid, prefs, seen, scan):
             )
         if choice and os.getenv("VERCEL") != "1":
             await reports.resume(uid, choice)
+        return {"status": status, **result}
     except Exception as exc:
         log.info("Run unavailable %s %s", rid, type(exc).__name__)
         result = {
@@ -223,6 +231,7 @@ async def generate(uid, rid, prefs, seen, scan):
                 "UPDATE runs SET state='failed',result=? WHERE uid=? AND id=? AND state='running'",
                 (storage.dump(result), uid, rid),
             )
+        return {"status": "failed", **result}
 
 
 @router.post("/recommendation-runs", status_code=202)
@@ -281,8 +290,8 @@ async def start(
             "point": storage.load(pref["point"]) if pref["point"] else None,
         }
     if os.getenv("VERCEL") == "1":
-        await generate(uid, rid, prefs, seen, scan)
-        return result
+        outcome = await generate(uid, rid, prefs, seen, scan)
+        return {**result, "outcome": outcome}
     task = asyncio.create_task(generate(uid, rid, prefs, seen, scan))
     workers.add(task)
     task.add_done_callback(workers.discard)

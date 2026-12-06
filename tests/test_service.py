@@ -86,6 +86,9 @@ def test_full_account_flow(tmp_path, monkeypatch):
                 r = await run(s["version"], "first" if not s["reportId"] else "next")
                 result = await poll(r.json()["runId"])
                 assert result["status"] == "done", result
+                latest = (await c.get("/api/recommendation-state?include_report=true")).json()
+                assert latest["report"]["id"] == latest["reportId"] == result["reportId"]
+                assert "documentId" not in latest["report"]
                 return (await c.get("/api/reports/" + result["reportId"])).json()
 
             await register("applicant")

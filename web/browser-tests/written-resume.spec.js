@@ -116,8 +116,10 @@ test("저장한 작성본은 홈에서 동의한 뒤 바로 추천받을 수 있
   const saved = await state();
   expect(saved.writtenRevision.version).toBe(1);
   expect(saved.hasDocument).toBe(false);
-  page.once("dialog", d => d.dismiss());
-  await start.click();
+  await Promise.all([
+    page.waitForEvent("dialog").then(dialog => dialog.dismiss()),
+    start.click(),
+  ]);
   expect((await state()).consent).toBe(false);
   await expect(page).toHaveURL(/#home$/);
   page.once("dialog", d => d.accept());

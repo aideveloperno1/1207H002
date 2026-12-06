@@ -301,8 +301,10 @@ async def select(uid, prefs, seen, scan):
         if c["schedule"] != "필수 일정 겹침"
         and credentials.supported(c["role"]["requirements"], rows)
     ]
-    for c in viable[:3]:
-        c["places"] = await locations(c["item"], c["role"])
+    commute_candidates = viable[:3] if prefs["point"] else []
+    place_lists = await asyncio.gather(*(locations(c["item"], c["role"]) for c in commute_candidates))
+    for c, places in zip(commute_candidates, place_lists):
+        c["places"] = places
     positions = {
         p["address"]: p for c in viable[:3] for p in c["places"] if p["confirmed"]
     }
@@ -339,7 +341,7 @@ async def select(uid, prefs, seen, scan):
     if not choice:
         return None, scan
     c, doc, index = choice
-    if c not in viable[:3]:
+    if c not in commute_candidates:
         c["places"] = await locations(c["item"], c["role"])
     selected = sorted(
         (p for p in c["places"] if p["confirmed"]),
