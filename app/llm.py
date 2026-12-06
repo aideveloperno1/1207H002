@@ -8,7 +8,7 @@ import httpx
 from .errors import ApiError
 
 LABELS = {"openai": "OpenAI (GPT)", "anthropic": "Anthropic (Claude)"}
-MODELS = {"openai": "gpt-5.4-mini", "anthropic": "claude-sonnet-5-5"}
+MODELS = {"openai": "gpt-6-luna", "anthropic": "claude-sonnet-5-5"}
 
 
 def provider():

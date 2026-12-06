@@ -22,7 +22,7 @@ uv run uvicorn app.main:app --host 127.0.0.1 --port 8003
 환경 파일은 최초 한 번 만들고 실제 키를 입력한다. 이미 만든 파일은 유지한다. 로컬 주소는 [일자리 리포트](http://127.0.0.1:8003)다. 개발 중 Vite 서버를 사용할 때는 별도 터미널에서 `npm run dev`를 실행한다.
 
 - **추천**에는 고용24 공채속보용 `WORK24_AUTH_KEY`와 개발자 API 키가 필요하다. service03의 `.env.local` 또는 Vercel Production 환경변수에 `OPENAI_API_KEY` 또는 `ANTHROPIC_API_KEY`를 설정한다. 한 키만 있으면 해당 제공자를 사용하고, 두 키가 있으면 OpenAI를 사용한다. `LLM_PROVIDER=openai` 또는 `LLM_PROVIDER=anthropic`으로 고정할 수 있다.
-- 기본 모델은 GPT `gpt-5.4-mini`, Claude `claude-sonnet-5-5`다. 발급받은 키에 지정된 모델이 있으면 `OPENAI_MODEL` 또는 `ANTHROPIC_MODEL`에 입력한다. 공식 OpenAI Responses API와 Anthropic Messages API용 키를 지원한다. 추천·문서 분류는 구조화 출력을, 숙소 유형 출처 조회는 웹 검색 도구를 사용한다. 환경변수를 바꾼 뒤 로컬 서버를 재시작하거나 Vercel에서 재배포한다.
+- 기본 모델은 GPT `gpt-6-luna`, Claude `claude-sonnet-5-5`다. 발급받은 키에 지정된 모델이 있으면 `OPENAI_MODEL` 또는 `ANTHROPIC_MODEL`에 입력한다. 공식 OpenAI Responses API와 Anthropic Messages API용 키를 지원한다. 추천·문서 분류는 구조화 출력을, 숙소 유형 출처 조회는 웹 검색 도구를 사용한다. 환경변수를 바꾼 뒤 로컬 서버를 재시작하거나 Vercel에서 재배포한다.
 - **교통 및 주변 정보**에는 카카오 REST·지도 JavaScript 키, TMAP 대중교통 키, 국토부 연립·단독·아파트·오피스텔의 매매·임대차 8개 서비스 승인이 필요하다. 착한가격 식당과 숙박 인허가의 공개 자료는 `data/`에 포함된다. 숙소 예약 링크는 업체 일치가 확인된 곳에만 표시한다.
 - **Google** 로그인과 캘린더는 별도로 연결한다. 로컬 콜백 두 개는 `.env.example`과 같은 값으로 등록한다. 캘린더는 기본 캘린더의 바쁜 시간만 조회한다.
 - 이미 관리하는 공급자 설정 파일을 재사용할 때는 `SERVICE03_PROVIDER_ENV`에 해당 파일 경로를 지정할 수 있다. 허용 목록의 공급자 키만 메모리에서 읽으며 service03 자체 설정이 우선한다. DB·토큰 저장소·콜백 주소는 공유하지 않는다.
