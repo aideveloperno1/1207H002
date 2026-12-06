@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { HousingTable } from "./HousingPrices.jsx";
 import FareRoutes, { FareRoutePicker } from "./FareRoutes.jsx";
 import LocationMap from "./LocationMap.jsx";
@@ -52,6 +52,19 @@ export default function JobReport({
   const route = routeOf(b),
     sections = b.sections,
     base = "reports/" + b.id;
+  const [stayType, setStayType] = useState(null);
+  const staysByType = useMemo(() => {
+    const groups = new Map();
+    // Report items arrive nearest first, including in saved snapshots.
+    for (const place of sections.stays.data?.items || []) {
+      const type = place.stayType || "기타 숙소";
+      if (!groups.has(type)) groups.set(type, []);
+      groups.get(type).push(place);
+    }
+    return groups;
+  }, [sections.stays.data?.items]);
+  const activeType = staysByType.has(stayType) ? stayType : staysByType.keys().next().value;
+  const visibleStays = staysByType.get(activeType);
   async function change(path, method, values) {
     if (changing) return;
     setChanging(true);
@@ -208,37 +221,46 @@ export default function JobReport({
                     </select>
                   </label>
                 )}
-                {data &&
-                  [...new Set(data.items.map((p) => p.stayType))].map(
-                    (type) => (
-                      <div key={type}>
-                        <h4>{type}</h4>
-                        {data.items
-                          .filter((p) => p.stayType === type)
-                          .map((p) => (
-                            <div
-                              className="result-row"
-                              id={"place-" + p.id}
-                              key={p.id}
-                            >
-                              <b>{p.name}</b>
-                              <span>직선 {dist(p.distance)}</span>
-                              {p.typeSource && <a href={p.typeSource} target="_blank" rel="noreferrer">숙소 유형 출처 ↗</a>}
-                              <a
-                                href={p.booking?.url || p.searchUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                {p.booking?.url
-                                  ? "예약 페이지"
-                                  : "숙소 검색하기"}{" "}
-                                ↗
-                              </a>
-                            </div>
-                          ))}
+                {visibleStays && (
+                  <>
+                    <div className="pills" role="group" aria-label="숙박업소 유형">
+                      {Array.from(staysByType, ([type, places]) => (
+                        <button
+                          key={type}
+                          aria-pressed={activeType === type}
+                          onClick={() => {
+                            setStayType(type);
+                            setLayer("stays");
+                            setSelected("");
+                          }}
+                        >
+                          {type} {places.length}곳
+                        </button>
+                      ))}
+                    </div>
+                    {visibleStays.map((p) => (
+                      <div
+                        className="result-row"
+                        id={"place-" + p.id}
+                        key={p.id}
+                      >
+                        <b>{p.name}</b>
+                        <span>직선 {dist(p.distance)}</span>
+                        {p.typeSource && <a href={p.typeSource} target="_blank" rel="noreferrer">숙소 유형 출처 ↗</a>}
+                        <a
+                          href={p.booking?.url || p.searchUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {p.booking?.url
+                            ? "예약 페이지"
+                            : "숙소 검색하기"}{" "}
+                          ↗
+                        </a>
                       </div>
-                    ),
-                  )}
+                    ))}
+                  </>
+                )}
               </>
             )}
             {name === "housing" && data && (
@@ -295,7 +317,7 @@ export default function JobReport({
                   layer === "meals" ? sections.meals.data?.items : undefined
                 }
                 lodgings={
-                  layer === "stays" ? sections.stays.data?.items : undefined
+                  layer === "stays" ? visibleStays : undefined
                 }
                 selected={selected}
                 selectedLodging={selected}
