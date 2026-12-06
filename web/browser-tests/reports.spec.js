@@ -14,14 +14,15 @@ test("프로필 등록부터 추천, 저장, 재조회, 비교, 초기화까지"
     ],
   );
   await page.goto("/");
-  await page.getByRole("button", { name: "로그인하고 시작하기" }).click();
+  const recommend = page.getByRole("button", { name: "내 공고 추천받기", exact: true });
+  await recommend.click();
   await page.getByRole("button", { name: "회원가입", exact: true }).click();
   await page.getByLabel("아이디", { exact: true }).fill("browser_test");
   await page.getByLabel("비밀번호").fill("sample-password");
   await page.getByRole("button", { name: "가입하고 로그인" }).click();
-  await page.getByRole("link", { name: "내 정보 설정하기" }).click();
-  await page.getByRole("checkbox").check();
-  await expect(page.getByRole("checkbox")).toBeChecked();
+  await expect(page.getByRole("link", { name: "저장함", exact: true })).toBeVisible();
+  await expect(recommend).toHaveAccessibleDescription(/이력서나 포트폴리오/);
+  await recommend.click();
   await expect(page.locator("input[type=file]").first()).toBeEnabled();
   await page
     .locator("input[type=file]")
@@ -33,14 +34,19 @@ test("프로필 등록부터 추천, 저장, 재조회, 비교, 초기화까지"
     });
   await expect(page.getByText("등록됨", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "추천 홈으로" }).click();
-  await page.getByRole("button", { name: "내 공고 추천받기" }).click();
+  await expect(recommend).toHaveAccessibleDescription(/동의/);
+  await recommend.click();
+  await page.getByRole("checkbox").check();
+  await expect(page.locator("input[type=file]").first()).toBeEnabled();
+  await page.getByRole("link", { name: "추천 홈으로" }).click();
+  await recommend.click();
   await expect(page.getByRole("heading", { name: "A 채용" })).toBeVisible();
   await expect(page.getByText("백반 · 6,000원")).toBeVisible();
   await page.getByRole("button", { name: "공고 저장" }).click();
   await expect(page.getByRole("button", { name: "저장됨" })).toBeDisabled();
-  await page.getByRole("button", { name: "다른 공고 보기" }).click();
+  await page.getByRole("button", { name: "다른 공고 추천받기" }).click();
   await expect(page.getByRole("heading", { name: "B 채용" })).toBeVisible();
-  await page.getByRole("button", { name: "다른 공고 보기" }).click();
+  await page.getByRole("button", { name: "다른 공고 추천받기" }).click();
   await expect(page.getByRole("heading", { name: "C 채용" })).toBeVisible();
   await page.getByRole("button", { name: "공고 저장" }).click();
   await page.reload();

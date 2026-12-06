@@ -18,8 +18,14 @@ const sections = [
   "주변 숙소",
   "주변 부동산",
 ];
-function Cover({ state, user, onStart, working }) {
-  const ready = state?.hasDocument && state?.consent;
+function Cover({ state, user, onStart, working, finding }) {
+  const hint = !user
+    ? "로그인하면 내 경험으로 공고를 추천받을 수 있어요."
+    : state && !state.hasDocument
+      ? "이력서나 포트폴리오 중 하나를 먼저 등록해 주세요."
+      : state && !state.consent
+        ? "내 정보에서 Gemini 추천 활용에 동의해 주세요."
+        : "";
   return (
     <main className="cover">
       <div className="cover-copy">
@@ -36,33 +42,11 @@ function Cover({ state, user, onStart, working }) {
           이력서와 포트폴리오, 출발지와 일정을 바탕으로
           <br className="desktop" /> 나에게 맞는 일자리 한 곳을 소개합니다.
         </p>
-        {!user ? (
-          <button
-            className="primary hero-btn"
-            onClick={() => {
-              const box = document.querySelector(".account-menu");
-              box.open = true;
-              box.querySelector("button")?.focus();
-            }}
-          >
-            로그인하고 시작하기 <span>→</span>
-          </button>
-        ) : !state ? (
-          <p role="status">내 정보를 불러오는 중…</p>
-        ) : ready ? (
-          <button
-            className="primary hero-btn"
-            onClick={onStart}
-            disabled={working}
-          >
-            {working ? "추천 공고를 찾는 중…" : "내 공고 추천받기"}{" "}
-            <span>→</span>
-          </button>
-        ) : (
-          <a className="primary hero-btn button" href="#profile">
-            내 정보 설정하기 <span>→</span>
-          </a>
-        )}
+        <button className="primary hero-btn" onClick={onStart} disabled={working}
+          aria-describedby={hint ? "recommendation-hint" : undefined}>
+          {finding ? "추천 공고를 찾는 중…" : "내 공고 추천받기"} <span aria-hidden="true">→</span>
+        </button>
+        {hint && <small id="recommendation-hint">{hint}</small>}
       </div>
       <aside className="contents">
         <div className="contents-head">
@@ -182,11 +166,23 @@ function Workspace({ page }) {
     }
   }
   function next() {
+    if (!user) {
+      const box = document.querySelector(".account-menu");
+      box.open = true;
+      box.querySelector("button")?.focus();
+      return;
+    }
     return act(async () => {
+      const current = state || await refresh();
+      if (current.run || (!state && current.reportId)) return;
+      if (!current.hasDocument || !current.consent) {
+        window.location.hash = "profile";
+        return;
+      }
       const res = await api(
         "recommendation-runs",
         "POST",
-        { mode: body ? "next" : "first", expectedVersion: state.version },
+        { mode: current.reportId ? "next" : "first", expectedVersion: current.version },
         crypto.randomUUID(),
       );
       if (res.runId) setRun(res.runId);
@@ -196,8 +192,10 @@ function Workspace({ page }) {
   const working = busy || !!run;
   const actions = (
     <>
+      <button className="primary" disabled={working} onClick={next}>
+        {run ? "다음 공고를 찾는 중…" : "다른 공고 추천받기"}
+      </button>
       <button
-        className="primary"
         disabled={busy || !!body?.savedId}
         onClick={() =>
           act(async () => {
@@ -207,9 +205,6 @@ function Workspace({ page }) {
         }
       >
         {body?.savedId ? "저장됨" : "공고 저장"}
-      </button>
-      <button disabled={working} onClick={next}>
-        {run ? "다음 공고를 찾는 중…" : "다른 공고 보기 →"}
       </button>
     </>
   );
@@ -235,7 +230,7 @@ function Workspace({ page }) {
           />
         </main>
       ) : (
-        <Cover user={user} state={state} onStart={next} working={working} />
+        <Cover user={user} state={state} onStart={next} working={working} finding={!!run} />
       )}
       {user && page === "home" && state && (
         <div className="record-menu">
