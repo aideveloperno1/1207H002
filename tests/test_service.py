@@ -12,6 +12,7 @@ def test_full_account_flow(tmp_path, monkeypatch):
     monkeypatch.setenv("SERVICE03_DB", str(tmp_path / "service.db"))
     entered, released = asyncio.Event(), asyncio.Event()
 
+    reserve_entered, reserve_release = asyncio.Event(), asyncio.Event()
     model_batches = []
 
     async def provider(uid, prefs, seen, scan):
@@ -46,7 +47,9 @@ def test_full_account_flow(tmp_path, monkeypatch):
             "initialTransit": None,
         }
         queue = []
-        if key == "A":
+        if prefs.get("reserve"):
+            reserve_entered.set()
+            await reserve_release.wait()
             for posting, end in [("closed", "20000101"), ("B", "20991231")]:
                 draft = {**report, "posting": posting, "end": end, "title": posting}
                 draft.pop("intro")
@@ -157,8 +160,23 @@ def test_full_account_flow(tmp_path, monkeypatch):
             assert (await c.put("/api/reports/" + a["reportId"] + "/bookmark")).json()[
                 "savedId"
             ] == sa
+            async def prepare():
+                current = await state()
+                return await c.post("/api/recommendation-reserve", json={
+                    "expectedVersion": current["version"], "reportId": current["reportId"],
+                })
+
+            worker = asyncio.create_task(prepare())
+            await asyncio.wait_for(reserve_entered.wait(), 5)
+            visible = await state()
+            assert visible["reportId"] == a["reportId"] and not visible["run"]
+            assert (await prepare()).json()["status"] == "busy"
+            assert (await run(visible["version"], "next")).json() == {"preparing": True}
+            reserve_release.set()
+            assert (await worker).json() == {"status": "ready", "count": 2}
+            assert (await state())["version"] == visible["version"]
             b = await next_report()
-            assert b["posting"] == "B" and len(model_batches) == 1
+            assert b["posting"] == "B" and len(model_batches) == 2
             cc = await next_report()
             assert (
                 cc["posting"] == "C"
@@ -188,10 +206,16 @@ def test_full_account_flow(tmp_path, monkeypatch):
             assert len((await c.get("/api/saved")).json()["items"]) == 2
             new = await next_report()
             assert new["posting"] == "A" and new["savedId"] == sa
+            reserve_entered.clear()
+            reserve_release.clear()
+            stale_worker = asyncio.create_task(prepare())
+            await asyncio.wait_for(reserve_entered.wait(), 5)
             batch_count = len(model_batches)
             (await c.put("/api/account/origin", json={
                 "origin": "다른 출발지", "lat": 37.55, "lng": 126.95,
             })).raise_for_status()
+            reserve_release.set()
+            assert (await stale_worker).json()["count"] == 0
             changed = await next_report()
             assert changed["posting"] == "B" and len(model_batches) == batch_count + 1
             await c.delete(doc + "?version=" + str(active["version"]))
