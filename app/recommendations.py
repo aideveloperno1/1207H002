@@ -70,8 +70,11 @@ def state(user=Depends(accounts.owner), include_report: bool = False):
         if include_report and row["current_id"]:
             body = storage.load(storage.record(db, uid, row["current_id"])["body"])
             extra["report"] = reports.view(db, uid, body)
+    return {**state_view(row, provider), **extra}
+
+
+def state_view(row, provider):
     return {
-        **extra,
         "cycle": row["cycle"], "version": row["version"], "reportId": row["current_id"],
         "run": {"runId": row["run_id"], "status": "running", **storage.load(row["run_result"])} if row["run_id"] else None,
         "consent": bool(row["consent"]), "provider": provider, "providerLabel": llm.LABELS[provider],
@@ -212,7 +215,11 @@ def consume_prepared(db, uid, rid, cycle, prefs, scan, seen, stamp):
             continue
         report["intro"] = matching.introduction(row[0], entry["fact"])
         scan["pool"] = [key for key in scan["pool"] if key != report["posting"]]
-        return finish(db, uid, rid, cycle, prefs, scan, report, stamp)
+        outcome = finish(db, uid, rid, cycle, prefs, scan, report, stamp)
+        provider = llm.provider()
+        outcome["state"] = state_view(read_state(db, uid, provider), provider)
+        outcome["report"] = reports.view(db, uid, report)
+        return outcome
     return None
 
 

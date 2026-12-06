@@ -163,9 +163,9 @@ def schedule(stages, spans):
 
 
 class Pick(BaseModel):
-    option: int = Field(ge=0)
-    excerpt: int = Field(ge=0)
-    duty: int = Field(ge=0)
+    option: int
+    excerpt: int
+    duty: int
 
 
 class RankedPicks(BaseModel):
@@ -191,7 +191,7 @@ async def decide(options, docs, *, uid=None, timings=None):
                     for text in c["role"]["requirements"]
                     if not re.search(r"질환|병역|성별|나이|국적|장애|결격", text)
                 ][:5],
-                "duties": [text[:200] for text in c["duties"]],
+                "duties": [{"duty": i, "text": text[:200]} for i, text in enumerate(c["duties"])],
                 "position_experience": re.findall(
                     r"(?:초급|중급|고급|특급|주니어|시니어)"
                     r"\s*(?:\([^)\n]{1,30}\))?\s*[:：]?\s*"
@@ -252,16 +252,17 @@ async def decide(options, docs, *, uid=None, timings=None):
         choices = []
         selected = set()
         for pick in ranked.picks:
-            if pick.option >= len(options) or pick.excerpt >= len(docs):
-                break
+            if not (0 <= pick.option < len(options) and 0 <= pick.excerpt < len(docs)):
+                continue
             candidate = options[pick.option]
             posting = candidate["item"]["id"]
-            if posting in selected or pick.duty >= len(candidate["duties"]):
-                break
+            if posting in selected or not 0 <= pick.duty < len(candidate["duties"]):
+                continue
             selected.add(posting)
             choices.append((candidate, docs[pick.excerpt], pick.duty))
-        else:
+        if choices or not ranked.picks:
             return choices
+        instruction += " 제공된 option, 해당 option의 duty, experiences의 excerpt 번호만 그대로 사용한다."
     raise ApiError(
         502, "MODEL_OUTPUT", "추천 근거를 확인하지 못했습니다. 다시 시도해 주세요."
     )
