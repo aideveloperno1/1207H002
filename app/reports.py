@@ -146,11 +146,12 @@ def view(db, uid, body):
 
 
 @router.get("/{rid}")
-async def read(rid: str, user=Depends(accounts.owner)):
+async def read(rid: str, user=Depends(accounts.owner), load_sections: bool = True):
     with accounts.database() as db:
         body = storage.load(storage.record(db, user["id"], rid)["body"])
         result = view(db, user["id"], body)
-    await resume(user["id"], body)
+    if load_sections:
+        await resume(user["id"], body)
     return result
 
 

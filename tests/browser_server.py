@@ -12,6 +12,9 @@ import uvicorn
 
 
 async def select(uid, prefs, seen, scan):
+    # The next suitable posting may be beyond the first server request's three batches.
+    if seen == {"A", "B"} and scan.get("skipped", 0) < 3:
+        return None, {**scan, "skipped": scan.get("skipped", 0) + 1, "pool": ["C"], "more": True}
     for key in "ABC":
         if key in seen:
             continue
