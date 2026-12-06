@@ -49,7 +49,10 @@ async def state(user=Depends(accounts.owner)):
         doc = db.execute(
             f"SELECT 1 FROM experience_documents d WHERE d.uid=? AND {resume_sources.ELIGIBLE}", (uid,)
         ).fetchone()
-        written = db.execute("SELECT updated_at FROM written_resumes WHERE uid=?", (uid,)).fetchone()
+        written = db.execute("SELECT id,version,updated_at FROM written_resumes WHERE uid=?", (uid,)).fetchone()
+        pdf = db.execute(
+            "SELECT 1 FROM experience_documents WHERE uid=? AND kind='resume' AND status='active'", (uid,)
+        ).fetchone()
         return {
             "cycle": c["cycle"],
             "version": c["version"],
@@ -60,7 +63,9 @@ async def state(user=Depends(accounts.owner)):
             "providerLabel": llm.LABELS[llm.provider()],
             "hasDocument": bool(doc),
             "resumeSource": resume_sources.source(db, uid),
-            "writtenUpdated": written[0] if written else None,
+            "writtenUpdated": written["updated_at"] if written else None,
+            "writtenRevision": {"id": written["id"], "version": written["version"]} if written else None,
+            "hasResumePdf": bool(pdf),
             "originPoint": storage.load(pref["point"]) if pref["point"] else None,
         }
 

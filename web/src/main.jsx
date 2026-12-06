@@ -10,6 +10,7 @@ import Profile from "./Profile.jsx";
 import WrittenResume from "./WrittenResume.jsx";
 import JobReport from "./JobReport.jsx";
 import Saved from "./Saved.jsx";
+import { selectResume } from "./resumeSelection.js";
 import "./style.css";
 
 const sections = [
@@ -23,7 +24,11 @@ function Cover({ state, user, onStart, working, finding }) {
   const hint = !user
     ? "로그인하면 내 경험으로 공고를 추천받을 수 있어요."
     : state && !state.hasDocument
-      ? "이력서나 포트폴리오 중 하나를 먼저 등록해 주세요."
+      ? state.writtenRevision
+        ? "저장한 작성 이력서로 추천받을 수 있어요."
+        : state.hasResumePdf
+          ? "등록한 이력서 PDF로 추천받을 수 있어요."
+          : "이력서나 포트폴리오 중 하나를 먼저 등록해 주세요."
       : state && !state.consent
         ? "내 정보에서 AI 추천 활용에 동의해 주세요."
         : "";
@@ -174,8 +179,23 @@ function Workspace({ page }) {
       return;
     }
     return act(async () => {
-      const current = state || await refresh();
-      if (current.run || (!state && current.reportId)) return;
+      let current = await api("recommendation-state");
+      if (current.run || (current.reportId && current.reportId !== body?.id)) {
+        await refresh();
+        return;
+      }
+      if (!current.hasDocument && (current.writtenRevision || current.hasResumePdf)) {
+        const source = current.writtenRevision ? "written" : "pdf";
+        try {
+          const selected = await selectResume(api, current, source, current.writtenRevision, { fromHome: true });
+          if (!selected) return;
+        } catch (e) {
+          if (e.code === "NO_EXPERIENCE") window.location.hash = "resume";
+          throw e;
+        }
+        current = await api("recommendation-state");
+        setState(current);
+      }
       if (!current.hasDocument || !current.consent) {
         window.location.hash = "profile";
         return;

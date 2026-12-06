@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { accountApi, useAccount } from "./Account.jsx";
 import OriginMapEditor from "./OriginMapEditor.jsx";
+import { selectResume } from "./resumeSelection.js";
 
 export default function Profile({ state, refresh }) {
   const account = useAccount();
@@ -70,7 +71,15 @@ export default function Profile({ state, refresh }) {
         <h2>이력서와 포트폴리오</h2>
         <div className="file-row">
           <div><b>직접 작성한 이력서</b><small>{state.writtenUpdated
-            ? new Date(state.writtenUpdated).toLocaleDateString("ko-KR") + " 저장" : "작성 · 인쇄 · Word 저장"}</small></div>
+            ? new Date(state.writtenUpdated).toLocaleDateString("ko-KR") + " 저장 · " +
+              (state.resumeSource === "written" && state.consent ? "추천에 사용 중" : "추천 사용 전")
+            : "작성 · 인쇄 · Word 저장"}</small>
+            {state.writtenRevision && (state.resumeSource !== "written" || !state.consent) && (
+              <button className="link" disabled={busy} onClick={() => act(() =>
+                selectResume(api, state, "written", state.writtenRevision)
+              )}>작성한 이력서를 추천에 사용</button>
+            )}
+          </div>
           <a className="button" href="#resume">{state.writtenUpdated ? "이력서 열기" : "직접 작성"}</a>
         </div>
         <p>텍스트 PDF · 파일당 5 MiB, 30쪽까지</p>
@@ -104,8 +113,8 @@ export default function Profile({ state, refresh }) {
               <div>
                 <b>{label} PDF</b>
                 <small>{current ? "등록됨" : "등록 전"}</small>
-                {kind === "resume" && current && state.consent && state.resumeSource !== "pdf" &&
-                  <button className="link" disabled={busy} onClick={() => act(() => api("account/resume-source", "PUT", {source:"pdf"}))}>이 PDF를 추천에 사용</button>}
+                {kind === "resume" && current && state.resumeSource !== "pdf" &&
+                  <button className="link" disabled={busy} onClick={() => act(() => selectResume(api, state, "pdf"))}>이 PDF를 추천에 사용</button>}
               </div>
               <label className="upload">
                 {current ? "PDF 교체" : "PDF 등록"}

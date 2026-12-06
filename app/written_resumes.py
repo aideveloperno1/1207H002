@@ -135,7 +135,7 @@ def choose(data: Selection, user=Depends(accounts.owner)):
                 raise ApiError(
                     422,
                     "NO_EXPERIENCE",
-                    "교육·경력·프로젝트에서 직접 수행한 일 등 경험을 한 가지 입력해 주세요.",
+                    "추천에 쓸 경험이 아직 없습니다. 이력서의 ‘경력·일경험 → 담당 업무’, ‘프로젝트·활동 → 내가 한 일’, ‘교육·훈련 → 주요 학습 내용’ 중 한 곳에 경험을 적고 저장해 주세요.",
                 )
         if (
             data.source == "pdf"

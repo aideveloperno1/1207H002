@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { accountApi } from "./Account.jsx";
+import { selectResume } from "./resumeSelection.js";
 import "./resume.css";
 
 const basicFields = [
@@ -267,22 +268,14 @@ export default function WrittenResume({ user, consent, provider, providerLabel, 
   async function useForRecommendation() {
     if (dirty) throw new Error("변경 내용을 먼저 저장해 주세요.");
     const enable = source !== "written" || !consent;
-    if (
-      enable &&
-      !consent &&
-      !confirm(
-        `연락처를 가린 경험 발췌를 ${providerLabel}에 보내 공고를 추천받는 데 동의하시겠어요?`,
-      )
-    )
-      return;
-    const result = await api("account/resume-source", "PUT", {
-      source: enable ? "written" : "none",
-      consent: enable && !consent,
-      provider,
-      id: draft.id,
-      version: draft.version,
-    });
-    setSource(result.source);
+    if (enable) {
+      const selected = await selectResume(api, { consent, provider, providerLabel }, "written",
+        { id: draft.id, version: draft.version });
+      if (!selected) return;
+    } else {
+      await api("account/resume-source", "PUT", { source: "none" });
+    }
+    setSource(enable ? "written" : "none");
     await refresh();
     setMessage(
       enable
@@ -535,7 +528,7 @@ export default function WrittenResume({ user, consent, provider, providerLabel, 
             </div>
             {saved && (
               <div className="resume-bottom">
-                <button disabled={!provider} onClick={() => act(useForRecommendation)}>
+                <button disabled={!provider} onClick={() => act(useForRecommendation, true)}>
                     {source === "written" && consent
                     ? "작성본 추천 사용 해제"
                     : "이 이력서를 추천에 사용"}
