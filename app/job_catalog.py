@@ -42,19 +42,21 @@ def search_terms(documents):
     return [term for term, _ in counts.most_common(24)]
 
 
-def page(terms, cursor, limit=40):
+def page(terms, cursor, limit=40, *, seen=()):
     # Rank across the entire eligible catalog before paging. The cursor contains only score and public ID.
     score, last = cursor if cursor else (2**31 - 1, "")
+    exclude_seen = "WHERE posting_key <> ALL(%s::text[])" if seen else ""
+    filters = (sorted(seen),) if seen else ()
     rows = read(
         f"""WITH ranked AS MATERIALIZED (
         SELECT posting_key, coalesce((SELECT sum(
             (strpos(lower(title),t)>0)::int*4 +
             (strpos(lower(occupation),t)>0)::int*5 +
             (strpos(lower(search_text),t)>0)::int)
-            FROM unnest(%s::text[]) t),0) AS score FROM {VIEW})
+            FROM unnest(%s::text[]) t),0) AS score FROM {VIEW} {exclude_seen})
         SELECT posting_key,score FROM ranked WHERE score<%s OR (score=%s AND posting_key>%s)
         ORDER BY score DESC,posting_key LIMIT %s""",
-        (terms, score, score, last, limit + 1),
+        (terms, *filters, score, score, last, limit + 1),
     )
     visible = rows[:limit]
     cursor = [visible[-1]["score"], visible[-1]["posting_key"]] if visible else None
