@@ -2,8 +2,10 @@
 
 import asyncio
 import re
+from contextlib import contextmanager
 from datetime import datetime
 from itertools import zip_longest
+from time import perf_counter
 
 import httpx
 from pydantic import BaseModel, Field
@@ -166,7 +168,8 @@ class Pick(BaseModel):
     duty: int = Field(ge=-1)
 
 
-async def decide(options, docs, *, uid=None):
+async def decide(options, docs, *, uid=None, timings=None):
+    timings = timings if timings is not None else {}
     label = llm.LABELS[llm.provider()]
     if not llm.key():
         raise ApiError(
@@ -211,15 +214,13 @@ async def decide(options, docs, *, uid=None):
     )
     for attempt in range(2):
         if uid is not None:
-            resume_sources.check_before_model(uid, docs)
+            with measure(timings, "consent"):
+                resume_sources.check_before_model(uid, docs)
         try:
-            pick = await agent.generate(
-                payload,
-                instruction,
-                Pick,
-                timeout=55,
-                max_output_tokens=1200,
-            )
+            with measure(timings, "llm"):
+                pick = await agent.generate(
+                    payload, instruction, Pick, timeout=55, max_output_tokens=1200
+                )
         except ValueError:
             continue
         except (llm.ProviderError, TimeoutError, httpx.HTTPError, OSError) as exc:
@@ -256,8 +257,19 @@ async def decide(options, docs, *, uid=None):
     )
 
 
+@contextmanager
+def measure(timings, stage):
+    start = perf_counter()
+    try:
+        yield
+    finally:
+        timings[stage] = timings.get(stage, 0) + (perf_counter() - start) * 1000
+
+
 async def select(uid, prefs, seen, scan):
-    rows = excerpts(uid)
+    timings = prefs.get("timings", {})
+    with measure(timings, "search"):
+        rows = excerpts(uid)
     if not rows:
         raise ApiError(
             422, "NEEDS_DOCUMENT", "이력서나 포트폴리오를 먼저 등록해 주세요."
@@ -269,15 +281,17 @@ async def select(uid, prefs, seen, scan):
     pool = [key for key in scan["pool"] if key not in seen]
     terms = job_catalog.search_terms(rows)
     while len(pool) < 12 and scan["more"] and page_budget > 0:
-        keys, cursor, more = await asyncio.to_thread(
-            job_catalog.page, terms, scan.get("cursor")
-        )
+        with measure(timings, "search"):
+            keys, cursor, more = await asyncio.to_thread(
+                job_catalog.page, terms, scan.get("cursor")
+            )
         pool.extend(key for key in keys if key not in seen and key not in pool)
         scan.update(cursor=cursor, more=more)
         page_budget -= 1
     ids = pool[:12]
-    items = await asyncio.to_thread(job_catalog.details, ids)
-    ranked = await asyncio.to_thread(rank, items, rows)
+    with measure(timings, "search"):
+        items = await asyncio.to_thread(job_catalog.details, ids)
+        ranked = await asyncio.to_thread(rank, items, rows)
     # Evaluate every role in the selected batch before declaring its postings unsuitable.
     excluded = set(scan.get("ruledOut", []))
     shortlist = [x for x in ranked if x[2]["id"] not in excluded][:8]
@@ -298,9 +312,10 @@ async def select(uid, prefs, seen, scan):
                 "hits": hits,
             }
         )
-    spans = await calendar_for(
-        [s for c in options for s in c["stages"]], prefs["connected"], uid
-    )
+    with measure(timings, "calendar"):
+        spans = await calendar_for(
+            [s for c in options for s in c["stages"]], prefs["connected"], uid
+        )
     for c in options:
         c["schedule"] = schedule(c["stages"], spans)
     viable = [
@@ -310,13 +325,15 @@ async def select(uid, prefs, seen, scan):
         and credentials.supported(c["role"]["requirements"], rows)
     ]
     commute_candidates = viable[:3] if prefs["point"] else []
-    place_lists = await asyncio.gather(*(locations(c["item"], c["role"]) for c in commute_candidates))
+    with measure(timings, "geocode"):
+        place_lists = await asyncio.gather(*(locations(c["item"], c["role"]) for c in commute_candidates))
     for c, places in zip(commute_candidates, place_lists):
         c["places"] = places
     positions = {
         p["address"]: p for c in viable[:3] for p in c["places"] if p["confirmed"]
     }
-    routes = await commute.routes(prefs["point"], list(positions.values())[:3])
+    with measure(timings, "transit"):
+        routes = await commute.routes(prefs["point"], list(positions.values())[:3])
     for c in viable:
         c["routes"] = {
             p["address"]: routes[p["address"]]
@@ -338,7 +355,7 @@ async def select(uid, prefs, seen, scan):
         for d in pair
         if d
     ][:20]
-    choice = await decide(viable, docs, uid=uid) if viable else None
+    choice = await decide(viable, docs, uid=uid, timings=timings) if viable else None
     if not choice:
         excluded.update(c["role"]["id"] for c in options)
         remaining = {role["id"] for _, _, role, _ in ranked} - excluded
@@ -350,7 +367,8 @@ async def select(uid, prefs, seen, scan):
         return None, scan
     c, doc, index = choice
     if c not in commute_candidates:
-        c["places"] = await locations(c["item"], c["role"])
+        with measure(timings, "geocode"):
+            c["places"] = await locations(c["item"], c["role"])
     selected = sorted(
         (p for p in c["places"] if p["confirmed"]),
         key=lambda p: c["routes"].get(p["address"], {}).get("minutes") or 99999,
