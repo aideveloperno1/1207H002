@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 import time
 from typing import Literal
 from uuid import uuid4
@@ -194,8 +195,8 @@ async def generate(uid, rid, prefs, seen, scan):
                 "UPDATE runs SET state=?,result=? WHERE id=?",
                 (status, storage.dump(result), rid),
             )
-        if choice:
-            reports.resume(uid, choice)
+        if choice and os.getenv("VERCEL") != "1":
+            await reports.resume(uid, choice)
     except Exception as exc:
         log.info("Run unavailable %s %s", rid, type(exc).__name__)
         result = {
@@ -265,6 +266,9 @@ async def start(
             "originVersion": pref["origin_version"],
             "point": storage.load(pref["point"]) if pref["point"] else None,
         }
+    if os.getenv("VERCEL") == "1":
+        await generate(uid, rid, prefs, seen, scan)
+        return result
     task = asyncio.create_task(generate(uid, rid, prefs, seen, scan))
     workers.add(task)
     task.add_done_callback(workers.discard)

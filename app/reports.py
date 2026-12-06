@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends
@@ -119,13 +120,19 @@ async def fill(uid, body, name):
                     )
 
 
-def resume(uid, body):
+async def resume(uid, body):
+    pending = []
     for name in SECTIONS:
         key = (uid, body["id"], body["revision"], name)
-        if body["sections"][name]["status"] == "loading" and key not in tasks:
+        if body["sections"][name]["status"] != "loading":
+            continue
+        if key not in tasks:
             task = asyncio.create_task(fill(uid, body, name))
             tasks[key] = task
             task.add_done_callback(lambda _, k=key: tasks.pop(k, None))
+        pending.append(tasks[key])
+    if pending and os.getenv("VERCEL") == "1":
+        await asyncio.gather(*pending)
 
 
 def view(db, uid, body):
@@ -143,7 +150,7 @@ async def read(rid: str, user=Depends(accounts.owner)):
     with accounts.database() as db:
         body = storage.load(storage.record(db, user["id"], rid)["body"])
         result = view(db, user["id"], body)
-    resume(user["id"], body)
+    await resume(user["id"], body)
     return result
 
 
@@ -191,7 +198,7 @@ async def destination(rid: str, change: Destination, user=Depends(accounts.owner
         setup(body)
         persist(db, uid, body)
         result = view(db, uid, body)
-    resume(uid, body)
+    await resume(uid, body)
     return result
 
 
@@ -212,7 +219,7 @@ async def options(rid: str, change: Options, user=Depends(accounts.owner)):
             body["sections"]["stays"] = {"status": "loading"}
         persist(db, uid, body)
         result = view(db, uid, body)
-    resume(uid, body)
+    await resume(uid, body)
     return result
 
 
@@ -226,5 +233,5 @@ async def retry(rid: str, name: str, change: Change, user=Depends(accounts.owner
         body["sections"][name] = {"status": "loading"}
         persist(db, uid, body)
         result = view(db, uid, body)
-    resume(uid, body)
+    await resume(uid, body)
     return result

@@ -1,0 +1,15 @@
+.env*
+.git/
+.private/
+.venv/
+.uv-cache/
+.npm-cache/
+node_modules/
+dist/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+playwright-report/
+test-results/
+tests/
+web/tests/

@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -59,16 +60,37 @@ CREATE INDEX IF NOT EXISTS chunks_document ON experience_chunks(document,seq);
 """
 
 
+_schema_lock = threading.Lock()
+_initialized_urls = set()
+
+
 @contextmanager
 def database():
-    path = Path(os.getenv("SERVICE03_DB") or ROOT / ".private" / "accounts.sqlite3")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=10)
-    conn.row_factory = sqlite3.Row
+    url = os.getenv("TURSO_DATABASE_URL")
+    if url:
+        from .turso import Database
+
+        token = os.getenv("TURSO_AUTH_TOKEN") or os.getenv("TURSO_DATABASE_AUTH_TOKEN")
+        if not token:
+            raise ApiError(503, "DB_SETUP", "운영 저장소 연결을 준비하고 있습니다.")
+        conn = Database(url, token)
+    else:
+        if os.getenv("VERCEL") == "1":
+            raise ApiError(503, "DB_SETUP", "운영 저장소 연결을 준비하고 있습니다.")
+        path = Path(os.getenv("SERVICE03_DB") or ROOT / ".private" / "accounts.sqlite3")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path, timeout=10)
+        conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.executescript(SCHEMA + storage.SCHEMA)
+        if url:
+            with _schema_lock:
+                if url not in _initialized_urls:
+                    conn.executescript(SCHEMA + storage.SCHEMA)
+                    _initialized_urls.add(url)
+        else:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(SCHEMA + storage.SCHEMA)
         with conn:
             yield conn
     finally:
@@ -167,11 +189,13 @@ def authenticate(request, response, credentials, register):
         calculated = hashlib.scrypt(credentials.password.encode(), salt=salt, n=2**15, r=8, p=1,
                                     maxmem=64*1024*1024, dklen=32)
         if register:
-            try:
-                uid = db.execute("INSERT INTO users(name,salt,password_hash) VALUES(?,?,?)",
-                                 (name, salt, calculated)).lastrowid
-            except sqlite3.IntegrityError:
-                raise ApiError(409, "NAME_TAKEN", "이미 사용 중인 아이디입니다.") from None
+            created = db.execute(
+                "INSERT INTO users(name,salt,password_hash) VALUES(?,?,?) "
+                "ON CONFLICT(name) DO NOTHING RETURNING id", (name, salt, calculated)
+            ).fetchone()
+            if created is None:
+                raise ApiError(409, "NAME_TAKEN", "이미 사용 중인 아이디입니다.")
+            uid = created[0]
         else:
             if not user or not hmac.compare_digest(calculated, user["password_hash"]):
                 raise ApiError(401, "INVALID_LOGIN", "아이디 또는 비밀번호를 확인하세요.")

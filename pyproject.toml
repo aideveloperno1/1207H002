@@ -13,16 +13,14 @@ dependencies = [
     "beautifulsoup4>=4.13,<5",
     "pypdf>=7.2.0",
     "python-multipart>=0.0.34",
-    "onnxruntime>=1.32.0",
-    "tokenizers>=0.23.3",
-    "numpy>=2.5.5",
+    "libsql>=0.1.11",
 ]
 
 [dependency-groups]
 dev = [
+    "onnxruntime>=1.32.0",
+    "tokenizers>=0.23.3",
+    "numpy>=2.5.5",
     "pyproj>=3.8.0",
     "pytest>=8",
 ]
-
-[tool.vercel.scripts]
-build = "npm ci --include=dev && npm run build"

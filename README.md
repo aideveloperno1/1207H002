@@ -23,7 +23,16 @@ uv run uvicorn app.main:app --host 127.0.0.1 --port 8003
 - **교통 및 주변 정보**에는 카카오 REST·지도 JavaScript 키, TMAP 대중교통 키, 국토부 연립·단독·아파트·오피스텔의 매매·임대차 8개 서비스 승인이 필요하다. 착한가격 식당과 숙박 인허가의 공개 자료는 `data/`에 포함된다. 숙소 예약 링크는 업체 일치가 확인된 곳에만 표시한다.
 - **Google** 로그인과 캘린더는 별도로 연결한다. 로컬 콜백 두 개는 `.env.example`과 같은 값으로 등록한다. 캘린더는 기본 캘린더의 바쁜 시간만 조회한다. 서비스 계정과 연결 정보는 독립된 SQLite DB에 저장된다.
 - 이미 관리하는 공급자 설정 파일을 재사용할 때는 `SERVICE03_PROVIDER_ENV`에 해당 파일 경로를 지정할 수 있다. 허용 목록의 공급자 키만 메모리에서 읽으며 service03 자체 설정이 우선한다. DB·토큰 저장소·콜백 주소는 공유하지 않는다.
-- 첫 버전은 지속 디스크와 단일 서버 프로세스를 사용한다. 쿠키의 HTTPS 설정은 운영 환경에서 `SERVICE03_SECURE_COOKIE=1`로 지정한다. 다른 서버를 동시에 같은 DB로 띄우지 않는다.
+- 로컬에서는 SQLite 파일에 저장한다. Vercel 운영 환경에서는 전용 Turso DB를 사용해 재배포 후에도 회원 정보와 저장한 보고서를 유지한다.
+
+## Vercel 배포
+
+[채용 쇼츠 운영 사이트](https://1207h002.vercel.app)에는 이 저장소의 `main` 브랜치가 배포된다. Vite가 첫 화면을 빌드하고, 같은 도메인의 `/api/` 요청은 FastAPI가 처리한다.
+
+- Vercel Marketplace에서 전용 Turso DB를 Production에 연결하면 `TURSO_DATABASE_URL`과 `TURSO_AUTH_TOKEN`이 등록된다. 첫 DB 요청에서 테이블을 생성한다.
+- 외부 API 키는 Vercel의 Production 환경변수에 등록하고 `SERVICE03_SECURE_COOKIE=1`을 설정한다. 카카오 지도 JavaScript 키에는 운영 도메인의 Web 플랫폼 등록이 필요하다.
+- Google 로그인을 사용하려면 운영 OAuth 클라이언트를 설정하고 `https://1207h002.vercel.app/api/account/google/callback`을 승인된 리디렉션 URI 및 `GOOGLE_LOGIN_REDIRECT_URI`로 등록한다. 캘린더 연결 주소는 `https://1207h002.vercel.app/api/calendar/callback`이며 환경변수는 `GOOGLE_CALENDAR_REDIRECT_URI`다.
+- Vercel에서는 문서의 관련 경험을 키워드로 추리고 Gemini가 추천 공고를 선택한다. 로컬에서는 선택적으로 E5 임베딩도 사용할 수 있다.
 
 현재 워크스페이스에서 기존 공급자 설정을 쓰는 재시작 명령은 다음과 같다.
 

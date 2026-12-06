@@ -1,5 +1,6 @@
-"""Smoke-test the local server using an ephemeral account and a synthetic PDF."""
+"""Smoke-test a running service using an ephemeral account and synthetic PDFs."""
 
+import argparse
 import io
 import sys
 import time
@@ -31,23 +32,25 @@ def sample_pdf(text):
     return out.getvalue()
 
 
-def main():
+def main(base_url):
     client = requests.Session()
     client.trust_env = False
     client.headers["X-Service03"] = "1"
 
     def api(method, path, **kw):
         response = client.request(
-            method, "http://127.0.0.1:8003/api/" + path, timeout=60, **kw
+            method, base_url.rstrip("/") + "/api/" + path, timeout=(15, 300), **kw
         )
         if not response.ok:
             raise RuntimeError(
-                f"{path} {response.status_code} {response.json().get('message', '')}"
+                f"{path} {response.status_code} "
+                + (response.json().get("message", "") if response.headers.get("content-type", "").startswith("application/json") else response.reason)
             )
         return response.json()
 
     user = "check_" + uuid4().hex[:14]
-    api("POST", "account/register", json={"name": user, "password": uuid4().hex})
+    credentials = {"name": user, "password": uuid4().hex}
+    api("POST", "account/register", json=credentials)
     client.headers["X-Account"] = user
     try:
         api("PUT", "account/consent", json={"enabled": True})
@@ -89,6 +92,10 @@ def main():
             "account/origin",
             json={"origin": "서울 중구 세종대로 110", "lat": 37.5663, "lng": 126.9779},
         )
+        api("POST", "account/logout")
+        api("POST", "account/login", json=credentials)
+        assert api("GET", "account")["origin"] == "서울 중구 세종대로 110"
+        print("Registration, document upload, login and saved origin verified.", flush=True)
         for attempt in range(3):
             current = api("GET", "recommendation-state")
             rid = api(
@@ -144,4 +151,6 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-url", default="http://127.0.0.1:8003")
+    sys.exit(main(parser.parse_args().base_url))

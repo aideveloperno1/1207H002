@@ -4,8 +4,6 @@ import re
 import threading
 from functools import lru_cache
 
-import numpy as np
-
 from scripts.install_experience_model import DIRECTORY, REVISION
 
 MODEL = "e5-q8-" + REVISION
@@ -80,6 +78,8 @@ def encode(texts, prefix):
         model = encoder()
         if not model:
             return [None] * len(texts)
+        import numpy as np
+
         tok, session = model
         result = []
         for offset in range(0, len(texts), 8):
@@ -156,11 +156,11 @@ def evidence(duties, rows, vectors):
                 continue
             common = len(words(duty) & words(text))
             v = row.get("vector")
-            sim = (
-                float(np.dot(np.frombuffer(q, "<f4"), np.frombuffer(v, "<f4")))
-                if q and v
-                else 0
-            )
+            sim = 0
+            if q and v:
+                import numpy as np
+
+                sim = float(np.dot(np.frombuffer(q, "<f4"), np.frombuffer(v, "<f4")))
             if not (common >= 2 or (sim >= 0.86 and common >= 1) or sim >= 0.91):
                 continue
             choices.append(

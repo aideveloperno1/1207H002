@@ -1,5 +1,6 @@
 from pathlib import Path
 from contextlib import asynccontextmanager
+import os
 from .config import configure
 from fastapi import FastAPI, Depends
 from fastapi.exceptions import RequestValidationError
@@ -24,7 +25,10 @@ configure()
 
 @asynccontextmanager
 async def lifespan(app):
-    # This deployment uses a single server process. Runs from a previous process can be retried immediately.
+    # Other serverless instances may still be processing these users' runs.
+    if os.getenv("VERCEL") == "1" or os.getenv("TURSO_DATABASE_URL"):
+        yield
+        return
     with accounts.database() as db:
         db.execute("""UPDATE runs SET state='failed', result='{"message":"서버가 재시작되었습니다. 다시 추천받아 주세요."}'
                       WHERE state='running'""")

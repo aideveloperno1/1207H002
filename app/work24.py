@@ -1,5 +1,6 @@
 """고용24 채용정보목록. The authentication key stays on the server."""
 import os
+import logging
 import re
 from typing import Literal
 from urllib.parse import urlparse
@@ -71,7 +72,12 @@ async def provider_xml(code, expected_root, **params):
             })
             response.raise_for_status()
             root = ElementTree.fromstring(response.content)
-    except (httpx.HTTPError, ElementTree.ParseError):
+    except (httpx.HTTPError, ElementTree.ParseError) as exc:
+        upstream = getattr(exc, "response", None)
+        logging.getLogger(__name__).warning(
+            "Work24 %s failed: %s, status=%s", code, type(exc).__name__,
+            upstream.status_code if upstream is not None else None,
+        )
         raise ApiError(502, "WORK24_UPSTREAM", "고용24 응답을 받지 못했습니다. 잠시 후 다시 조회하세요.") from None
     if root.tag != expected_root or root.find("error") is not None:
         raise ApiError(502, "WORK24_UPSTREAM", "고용24에서 요청한 자료를 제공하지 않았습니다.")

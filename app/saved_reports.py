@@ -24,7 +24,7 @@ async def save(rid: str, user=Depends(accounts.owner)):
             "SELECT * FROM saved_reports WHERE uid=? AND posting=?",
             (uid, body["posting"]),
         ).fetchone()
-    reports.resume(uid, storage.load(saved["body"]))
+    await reports.resume(uid, storage.load(saved["body"]))
     return {"savedId": saved["id"]}
 
 
@@ -55,7 +55,7 @@ async def detail(sid: str, user=Depends(accounts.owner)):
     with accounts.database() as db:
         row = storage.record(db, user["id"], sid, True)
     body = snapshot(row)
-    reports.resume(user["id"], body)
+    await reports.resume(user["id"], body)
     return body
 
 
@@ -80,5 +80,5 @@ async def compare(data: Compare, user=Depends(accounts.owner)):
             snapshot(storage.record(db, user["id"], sid, True)) for sid in data.ids
         ]
     for b in items:
-        reports.resume(user["id"], b)
+        await reports.resume(user["id"], b)
     return {"items": items}

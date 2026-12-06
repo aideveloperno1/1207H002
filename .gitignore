@@ -4,7 +4,7 @@
 .venv/
 .uv-cache/
 .npm-cache/
-.vercel/
+.vercel
 node_modules/
 dist/
 __pycache__/
