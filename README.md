@@ -6,6 +6,8 @@
 
 ## 로컬 실행
 
+로그인 후 **내 정보 → 직접 작성**에서 이력서를 편집한다. 미리보기의 표시 옵션은 인쇄와 편집 가능한 Word 파일에 함께 적용된다. 추천에 사용하려면 저장한 작성본에서 **이 이력서를 추천에 사용**을 선택한다. 기존 이력서·포트폴리오 PDF도 내 정보에서 관리한다.
+
 Python 3.12, uv, Node.js 및 npm이 필요하다. service03 루트에서 실행한다.
 
 ~~~powershell
@@ -33,6 +35,7 @@ uv run uvicorn app.main:app --host 127.0.0.1 --port 8003
 - 기존 Turso 이전에는 같은 명령의 `freeze`, `copy`, `verify`를 순서대로 사용한다. 원본 쓰기를 막은 동안 빈 PostgreSQL 대상에 15개 테이블을 한 트랜잭션으로 복사하고 모든 행을 대조한다. 운영 도메인을 새 배포로 전환한 뒤 로그인과 저장함을 확인한다. 전환을 중단하고 **PostgreSQL에서 운영 쓰기를 받기 전**에 원본을 다시 열 때만 `thaw`를 사용한다.
 - 외부 API 키는 Vercel의 Production 환경변수에 등록하고 `SERVICE03_SECURE_COOKIE=1`을 설정한다. 카카오 지도 JavaScript 키에는 운영 도메인의 Web 플랫폼 등록이 필요하다.
 - Google 로그인을 사용하려면 운영 OAuth 클라이언트를 설정하고 `https://1207h002.vercel.app/api/account/google/callback`을 승인된 리디렉션 URI 및 `GOOGLE_LOGIN_REDIRECT_URI`로 등록한다. 캘린더 연결 주소는 `https://1207h002.vercel.app/api/calendar/callback`이며 환경변수는 `GOOGLE_CALENDAR_REDIRECT_URI`다.
+- 작성 이력서 기능 배포 전 Neon 관리 연결에서 `python -m scripts.setup_written_resumes`를 실행한다. 기존 로그인 및 저장함 테이블과 독립적으로 새 테이블과 앱 권한을 추가한다.
 - Vercel에서는 문서의 관련 경험을 키워드로 추리고 Gemini가 추천 공고를 선택한다. 로컬에서는 선택적으로 E5 임베딩도 사용할 수 있다.
 
 현재 워크스페이스에서 기존 공급자 설정을 쓰는 재시작 명령은 다음과 같다.

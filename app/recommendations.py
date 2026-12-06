@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, Field
 
-from . import accounts, matching, reports, storage
+from . import accounts, matching, reports, storage, resume_sources
 from .errors import ApiError
 
 router = APIRouter(prefix="/api")
@@ -47,8 +47,9 @@ async def state(user=Depends(accounts.owner)):
         ).fetchone()
         pref = db.execute("SELECT * FROM preferences WHERE uid=?", (uid,)).fetchone()
         doc = db.execute(
-            "SELECT 1 FROM experience_documents WHERE uid=? AND status='active'", (uid,)
+            f"SELECT 1 FROM experience_documents d WHERE d.uid=? AND {resume_sources.ELIGIBLE}", (uid,)
         ).fetchone()
+        written = db.execute("SELECT updated_at FROM written_resumes WHERE uid=?", (uid,)).fetchone()
         return {
             "cycle": c["cycle"],
             "version": c["version"],
@@ -56,6 +57,8 @@ async def state(user=Depends(accounts.owner)):
             "run": run_view(active) if active else None,
             "consent": bool(pref["consent"]),
             "hasDocument": bool(doc),
+            "resumeSource": resume_sources.source(db, uid),
+            "writtenUpdated": written[0] if written else None,
             "originPoint": storage.load(pref["point"]) if pref["point"] else None,
         }
 
@@ -67,7 +70,10 @@ class Consent(BaseModel):
 @router.put("/account/consent")
 def consent(data: Consent, user=Depends(accounts.owner)):
     with accounts.database() as db:
+        db.execute("BEGIN IMMEDIATE")
         storage.ensure(db, user["id"])
+        if not data.enabled and resume_sources.source(db, user["id"]) == "written":
+            resume_sources.select_source(db, user["id"], "none")
         db.execute(
             "UPDATE preferences SET consent=?,profile_version=profile_version+1 WHERE uid=? AND consent<>?",
             (data.enabled, user["id"], data.enabled),
@@ -239,7 +245,7 @@ async def start(
                 422, "CONSENT", "내 정보에서 Gemini 추천 활용에 동의해 주세요."
             )
         if not db.execute(
-            "SELECT 1 FROM experience_documents WHERE uid=? AND status='active'", (uid,)
+            f"SELECT 1 FROM experience_documents d WHERE d.uid=? AND {resume_sources.ELIGIBLE}", (uid,)
         ).fetchone():
             raise ApiError(
                 422, "NEEDS_DOCUMENT", "이력서 또는 포트폴리오를 등록해 주세요."

@@ -77,7 +77,7 @@ def database():
     try:
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA journal_mode=WAL")
-        conn.executescript(SCHEMA + storage.SCHEMA)
+        conn.executescript(SCHEMA + storage.SCHEMA + (ROOT / "migrations" / "003_written_resumes.sql").read_text(encoding="utf-8"))
         with conn:
             yield conn
     finally:

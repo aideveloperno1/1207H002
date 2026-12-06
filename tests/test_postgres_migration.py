@@ -27,6 +27,9 @@ def test_migrated_session_documents_and_bookmarks(tmp_path, monkeypatch):
         if pg.execute("SELECT to_regnamespace('service03')").fetchone()[0]:
             pytest.fail("Use a fresh test database")
         setup(pg)
+        pg.execute("SET LOCAL search_path TO service03, pg_catalog")
+        from scripts.migrate_accounts import DDL
+        pg.execute(DDL.with_name("003_written_resumes.sql").read_text(encoding="utf-8"), prepare=False)
     credentials = {"name": "migration-" + uuid4().hex[:8], "password": uuid4().hex}
     with TestClient(app, headers={"X-Service03": "1"}) as client:
         assert client.post("/api/account/register", json=credentials).status_code == 200
@@ -46,6 +49,10 @@ def test_migrated_session_documents_and_bookmarks(tmp_path, monkeypatch):
         with closing(sqlite3.connect(path)) as src:
             src.row_factory = sqlite3.Row
             with src:
+                # The migration source in production was the original fifteen-table Turso schema.
+                for table in ("written_resumes", "resume_source_preferences"):
+                    assert src.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
+                    src.execute(f"DROP TABLE {table}")
                 # Mirror the column spelling reported by the hosted libSQL source.
                 src.execute("ALTER TABLE commands RENAME COLUMN action TO legacy_action")
                 src.execute("ALTER TABLE commands RENAME COLUMN legacy_action TO ACTION")

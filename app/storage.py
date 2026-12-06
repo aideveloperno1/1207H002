@@ -52,11 +52,12 @@ def ensure(db, uid):
 
 
 def stamp(db, uid):
+    from .resume_sources import ELIGIBLE
     prefs = db.execute(
         "SELECT profile_version FROM preferences WHERE uid=?", (uid,)
     ).fetchone()
     docs = db.execute(
-        "SELECT id,version FROM experience_documents WHERE uid=? AND status='active' ORDER BY id",
+        f"SELECT d.id,d.version FROM experience_documents d WHERE d.uid=? AND {ELIGIBLE} ORDER BY d.id",
         (uid,),
     ).fetchall()
     grant = db.execute("SELECT token FROM grants WHERE uid=?", (uid,)).fetchone()

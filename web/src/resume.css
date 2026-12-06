@@ -1,0 +1,223 @@
+.resume-workspace {
+  max-width: 900px;
+  margin-inline: auto;
+}
+.resume-toolbar,
+.resume-actions,
+.section-top,
+.entry-actions,
+.resume-bottom,
+.section-picker,
+.visibility {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.resume-toolbar,
+.section-top,
+.resume-bottom {
+  justify-content: space-between;
+}
+.resume-toolbar {
+  margin: 0.8rem 0 1.1rem;
+}
+.resume-toolbar h1 {
+  margin: 0;
+  font-size: 1.6rem;
+}
+.resume-form {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.resume-paper {
+  padding: clamp(16px, 5vw, 52px);
+  background: white;
+  color: #202922;
+  border: 1px solid #d7ded8;
+  box-shadow: 0 3px 16px #213e2810;
+}
+.resume-paper > h2,
+.output-paper > h1 {
+  margin: 0 0 1rem;
+  font-size: 1.8rem;
+}
+.resume-paper section {
+  margin: 1.4rem 0 0;
+}
+.resume-paper h3,
+.resume-paper h2 {
+  line-height: 1.35;
+}
+.resume-paper h3 {
+  font-size: 1.08rem;
+}
+.resume-paper section h3 {
+  margin: 0.4rem 0;
+}
+.section-top {
+  border-bottom: 1px solid #d5dbd7;
+  padding-bottom: 0.45rem;
+}
+.section-top button,
+.entry-actions button {
+  padding: 0.28rem 0.55rem;
+  font-size: 0.86rem;
+}
+.resume-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+.resume-grid label {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  gap: 0.2rem;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.resume-grid input,
+.resume-grid select,
+.resume-grid textarea,
+.section-picker select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.42rem 0.55rem;
+  border: 1px solid #bcc8be;
+  border-radius: 4px;
+  font: inherit;
+  background: white;
+  color: inherit;
+}
+.resume-grid .wide-field {
+  grid-column: 1/-1;
+}
+.resume-grid textarea {
+  resize: vertical;
+}
+.entry-actions {
+  margin: 0.8rem 0 0.5rem;
+}
+.entry-actions b {
+  margin-right: auto;
+}
+.section-picker {
+  margin-top: 1.4rem;
+}
+.section-picker select {
+  width: auto;
+}
+.resume-bottom {
+  margin-top: 0.8rem;
+}
+.visibility {
+  margin: 0 0 12px;
+  border: 1px solid #cdd6ce;
+}
+.visibility label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0;
+}
+.visibility input {
+  width: auto;
+}
+.output-paper {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    10.5pt/1.3 "Malgun Gothic",
+    "Apple SD Gothic Neo",
+    sans-serif;
+}
+.output-paper h2 {
+  font-size: 12pt;
+  margin: 12pt 0 4pt;
+}
+.output-paper .person-name {
+  font-size: 15pt;
+}
+.output-paper h3,
+.output-paper small {
+  font-size: 10.5pt;
+}
+.output-paper p {
+  margin: 3pt 0;
+}
+.output-paper table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.output-paper th,
+.output-paper td {
+  text-align: left;
+  padding: 3pt 5pt;
+  border-bottom: 0.5pt solid #d2d8d2;
+}
+.output-paper th {
+  background: #ecefeb;
+}
+.output-entry {
+  margin: 0.55em 0;
+}
+@media (max-width: 600px) {
+  .resume-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .resume-actions button {
+    padding: 0.45rem 0.7rem;
+  }
+  .resume-toolbar h1 {
+    font-size: 1.3rem;
+  }
+}
+@page {
+  size: A4 portrait;
+  margin: 18mm 20mm;
+}
+@media print {
+  body:has(.output-paper) {
+    background: white;
+    margin: 0;
+    color: black;
+  }
+  body:has(.output-paper) .top,
+  body:has(.output-paper) .notice,
+  .resume-controls {
+    display: none !important;
+  }
+  .resume-workspace:has(.output-paper),
+  .output-paper {
+    border: 0;
+    box-shadow: none;
+    margin: 0;
+    padding: 0;
+    max-width: none;
+    width: 100%;
+  }
+  .output-paper > h1 {
+    font-size: 20pt;
+  }
+  .output-paper section {
+    margin: 0;
+  }
+  .output-paper h2,
+  .output-paper h3 {
+    break-after: avoid;
+  }
+  .output-paper tr {
+    break-inside: avoid;
+  }
+  .output-paper thead {
+    display: table-header-group;
+  }
+  .output-paper p {
+    widows: 2;
+    orphans: 2;
+  }
+}

@@ -25,6 +25,7 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
         },
     ]
     monkeypatch.setattr(matching, "excerpts", lambda uid: docs)
+    monkeypatch.setattr(matching.resume_sources, "check_before_model", lambda uid, selected: None)
     monkeypatch.setattr(matching, "encode", lambda texts, mode: [None] * len(texts))
 
     async def no_cache(key, fn):

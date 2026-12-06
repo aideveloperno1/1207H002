@@ -1,0 +1,289 @@
+[
+  {
+    "key": "education",
+    "label": "학력",
+    "fields": [
+      {
+        "key": "start",
+        "label": "입학",
+        "type": "month"
+      },
+      {
+        "key": "end",
+        "label": "종료",
+        "type": "month"
+      },
+      {
+        "key": "school",
+        "label": "학교명",
+        "type": "text"
+      },
+      {
+        "key": "major",
+        "label": "전공",
+        "type": "text"
+      },
+      {
+        "key": "status",
+        "label": "학적 상태",
+        "type": "select",
+        "options": [
+          "재학",
+          "졸업",
+          "졸업 예정",
+          "수료",
+          "중퇴"
+        ]
+      }
+    ]
+  },
+  {
+    "key": "training",
+    "label": "교육·훈련",
+    "fields": [
+      {
+        "key": "start",
+        "label": "시작",
+        "type": "month"
+      },
+      {
+        "key": "end",
+        "label": "종료",
+        "type": "month"
+      },
+      {
+        "key": "title",
+        "label": "과정명",
+        "type": "text"
+      },
+      {
+        "key": "org",
+        "label": "교육기관",
+        "type": "text"
+      },
+      {
+        "key": "status",
+        "label": "수료 상태",
+        "type": "select",
+        "options": [
+          "수료",
+          "수강 중",
+          "수료 예정"
+        ]
+      },
+      {
+        "key": "hours",
+        "label": "교육시간",
+        "type": "text"
+      },
+      {
+        "key": "learning",
+        "label": "주요 학습 내용",
+        "type": "long"
+      }
+    ]
+  },
+  {
+    "key": "employment",
+    "label": "경력·일경험",
+    "fields": [
+      {
+        "key": "start",
+        "label": "시작",
+        "type": "month"
+      },
+      {
+        "key": "end",
+        "label": "종료",
+        "type": "month"
+      },
+      {
+        "key": "org",
+        "label": "회사·기관",
+        "type": "text"
+      },
+      {
+        "key": "role",
+        "label": "직무·직책",
+        "type": "text"
+      },
+      {
+        "key": "status",
+        "label": "재직 상태",
+        "type": "select",
+        "options": [
+          "재직 중",
+          "종료"
+        ]
+      },
+      {
+        "key": "type",
+        "label": "고용 형태",
+        "type": "text"
+      },
+      {
+        "key": "duties",
+        "label": "담당 업무",
+        "type": "long"
+      },
+      {
+        "key": "result",
+        "label": "주요 성과",
+        "type": "long"
+      }
+    ]
+  },
+  {
+    "key": "projects",
+    "label": "프로젝트·활동",
+    "fields": [
+      {
+        "key": "start",
+        "label": "시작",
+        "type": "month"
+      },
+      {
+        "key": "end",
+        "label": "종료",
+        "type": "month"
+      },
+      {
+        "key": "title",
+        "label": "프로젝트명",
+        "type": "text"
+      },
+      {
+        "key": "type",
+        "label": "구분",
+        "type": "select",
+        "options": [
+          "개인",
+          "팀"
+        ]
+      },
+      {
+        "key": "status",
+        "label": "진행 상태",
+        "type": "select",
+        "options": [
+          "진행 중",
+          "완료"
+        ]
+      },
+      {
+        "key": "summary",
+        "label": "프로젝트 개요",
+        "type": "long"
+      },
+      {
+        "key": "contribution",
+        "label": "내가 한 일",
+        "type": "long"
+      },
+      {
+        "key": "result",
+        "label": "결과물 또는 성과",
+        "type": "long"
+      },
+      {
+        "key": "tools",
+        "label": "사용 도구",
+        "type": "text"
+      },
+      {
+        "key": "url",
+        "label": "프로젝트 링크",
+        "type": "url"
+      }
+    ]
+  },
+  {
+    "key": "skills",
+    "label": "기술·직무 역량",
+    "fields": [
+      {
+        "key": "title",
+        "label": "기술·역량",
+        "type": "text"
+      },
+      {
+        "key": "usage",
+        "label": "실제 사용 사례",
+        "type": "long"
+      }
+    ]
+  },
+  {
+    "key": "certificates",
+    "label": "자격·어학",
+    "fields": [
+      {
+        "key": "title",
+        "label": "자격·시험명",
+        "type": "text"
+      },
+      {
+        "key": "org",
+        "label": "발급기관",
+        "type": "text"
+      },
+      {
+        "key": "date",
+        "label": "취득·응시일",
+        "type": "date"
+      },
+      {
+        "key": "score",
+        "label": "등급·점수",
+        "type": "text"
+      },
+      {
+        "key": "expires",
+        "label": "유효기간",
+        "type": "date"
+      }
+    ]
+  },
+  {
+    "key": "awards",
+    "label": "수상",
+    "fields": [
+      {
+        "key": "title",
+        "label": "수상명",
+        "type": "text"
+      },
+      {
+        "key": "org",
+        "label": "주관기관",
+        "type": "text"
+      },
+      {
+        "key": "date",
+        "label": "수상일",
+        "type": "date"
+      },
+      {
+        "key": "summary",
+        "label": "주요 내용",
+        "type": "long"
+      }
+    ]
+  },
+  {
+    "key": "links",
+    "label": "포트폴리오 링크",
+    "fields": [
+      {
+        "key": "title",
+        "label": "링크 이름",
+        "type": "text"
+      },
+      {
+        "key": "url",
+        "label": "주소",
+        "type": "url"
+      }
+    ]
+  }
+]

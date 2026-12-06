@@ -3,7 +3,7 @@ import React, {createContext, useCallback, useContext, useEffect, useRef, useSta
 const Account = createContext(null);
 export const useAccount = () => useContext(Account);
 
-export async function accountApi(path, method='GET', body, user, signal, key) {
+export async function accountApi(path, method='GET', body, user, signal, key, binary=false) {
   const headers = {'X-Service03':'1'};
   if (key) headers['Idempotency-Key']=key;
   if (user) headers['X-Account'] = encodeURIComponent(user);
@@ -11,6 +11,7 @@ export async function accountApi(path, method='GET', body, user, signal, key) {
   if (body&&!form) headers['Content-Type'] = 'application/json';
   const response = await fetch('/api/'+path, {method, headers, credentials:'same-origin',
     cache:'no-store', signal, body:form?body:body && JSON.stringify(body)});
+  if (binary && response.ok) return response.blob();
   const result = await response.json();
   if (!response.ok) throw Object.assign(new Error(result.message || '요청을 완료하지 못했습니다.'), {code:result.error});
   return result;

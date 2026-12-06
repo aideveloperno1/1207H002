@@ -114,7 +114,7 @@ def expire(db, uid):
 
 def get_doc(db, uid, doc_id):
     row = db.execute(
-        "SELECT id,kind,status,version,warnings FROM experience_documents WHERE uid=? AND id=?",
+        "SELECT id,kind,status,version,warnings FROM experience_documents WHERE uid=? AND id=? AND kind IN ('resume','portfolio')",
         (uid, doc_id),
     ).fetchone()
     if not row:
@@ -142,7 +142,7 @@ def list_docs(user=Depends(accounts.owner)):
             "documents": [
                 dict(r)
                 for r in db.execute(
-                    "SELECT id,kind,status,version FROM experience_documents WHERE uid=? ORDER BY kind,status",
+                    "SELECT id,kind,status,version FROM experience_documents WHERE uid=? AND kind IN ('resume','portfolio') ORDER BY kind,status",
                     (user["id"],),
                 )
             ]

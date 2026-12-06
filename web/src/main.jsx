@@ -7,6 +7,7 @@ import {
   useAccount,
 } from "./Account.jsx";
 import Profile from "./Profile.jsx";
+import WrittenResume from "./WrittenResume.jsx";
 import JobReport from "./JobReport.jsx";
 import Saved from "./Saved.jsx";
 import "./style.css";
@@ -215,7 +216,9 @@ function Workspace({ page }) {
           {message}
         </div>
       )}
-      {user && page === "profile" && state ? (
+      {user && page === "resume" ? (
+        <WrittenResume user={user} consent={!!state?.consent} refresh={refresh} />
+      ) : user && page === "profile" && state ? (
         <Profile state={state} refresh={refresh} />
       ) : user && page === "saved" ? (
         <Saved api={api} />
@@ -264,12 +267,16 @@ function Workspace({ page }) {
 function App() {
   const account = useAccount();
   const current = () =>
-    ["profile", "saved"].includes(location.hash.slice(1))
+    ["profile", "saved", "resume"].includes(location.hash.slice(1))
       ? location.hash.slice(1)
       : "home";
   const [page, setPage] = useState(current);
   useEffect(() => {
     const change = () => {
+      if (current() !== "resume" && !window.dispatchEvent(new Event("resume-leave", {cancelable:true}))) {
+        history.replaceState(null, "", "#resume");
+        return;
+      }
       setPage(current());
       scrollTo(0, 0);
     };

@@ -69,9 +69,12 @@ export default function Profile({ state, refresh }) {
       <h1>내 정보</h1>
       <section className="panel">
         <h2>이력서와 포트폴리오</h2>
-        <p>
-          직접 수행한 경험을 추출합니다. 텍스트 PDF · 파일당 5 MiB, 30쪽까지
-        </p>
+        <div className="file-row">
+          <div><b>직접 작성한 이력서</b><small>{state.writtenUpdated
+            ? new Date(state.writtenUpdated).toLocaleDateString("ko-KR") + " 저장" : "작성 · 인쇄 · Word 저장"}</small></div>
+          <a className="button" href="#resume">{state.writtenUpdated ? "이력서 열기" : "직접 작성"}</a>
+        </div>
+        <p>텍스트 PDF · 파일당 5 MiB, 30쪽까지</p>
         <label className="check">
           <input
             type="checkbox"
@@ -100,8 +103,10 @@ export default function Profile({ state, refresh }) {
           return (
             <div key={kind} className="file-row">
               <div>
-                <b>{label}</b>
+                <b>{label} PDF</b>
                 <small>{current ? "등록됨" : "등록 전"}</small>
+                {kind === "resume" && current && state.consent && state.resumeSource !== "pdf" &&
+                  <button className="link" disabled={busy} onClick={() => act(() => api("account/resume-source", "PUT", {source:"pdf"}))}>이 PDF를 추천에 사용</button>}
               </div>
               <label className="upload">
                 {current ? "PDF 교체" : "PDF 등록"}
