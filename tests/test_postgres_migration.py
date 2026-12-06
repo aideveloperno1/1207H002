@@ -46,6 +46,9 @@ def test_migrated_session_documents_and_bookmarks(tmp_path, monkeypatch):
         with closing(sqlite3.connect(path)) as src:
             src.row_factory = sqlite3.Row
             with src:
+                # Mirror the column spelling reported by the hosted libSQL source.
+                src.execute("ALTER TABLE commands RENAME COLUMN action TO legacy_action")
+                src.execute("ALTER TABLE commands RENAME COLUMN legacy_action TO ACTION")
                 freeze(src, True)
             with pytest.raises(sqlite3.IntegrityError), src:
                 src.execute("UPDATE users SET origin='blocked'")

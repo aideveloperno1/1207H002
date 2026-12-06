@@ -104,7 +104,9 @@ def transfer(src, pg, copying):
     pg.execute("SELECT pg_advisory_xact_lock(1207002, 3)")
     for table in TABLES:
         target = sql.Identifier(table)
-        fields = [r["name"] for r in src.execute(f"PRAGMA table_info({table})")]
+        # SQLite identifiers are case-insensitive. Hosted libSQL reports e.g. ACTION
+        # in uppercase even when the original unquoted DDL used lowercase.
+        fields = [r["name"].lower() for r in src.execute(f"PRAGMA table_info({table})")]
         target_fields = [col.name for col in pg.execute(
             sql.SQL("SELECT * FROM {} LIMIT 0").format(target)
         ).description]
