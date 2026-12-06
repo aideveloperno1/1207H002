@@ -10,6 +10,7 @@ from psycopg.rows import dict_row
 
 from .errors import ApiError
 from .experience_retrieval import words
+from .pg_pool import connection_pool
 
 VIEW = "job_catalog.recommendable_jobs_v1"
 KST = timezone(timedelta(hours=9))
@@ -22,9 +23,7 @@ def read(sql, params):
             503, "CATALOG_SETUP", "수집 공고 데이터베이스 연결을 확인해 주세요."
         )
     try:
-        with psycopg.connect(
-            url, connect_timeout=8, prepare_threshold=None, row_factory=dict_row
-        ) as db:
+        with connection_pool(url, dict_row).connection() as db:
             return db.execute(sql, params).fetchall()
     except psycopg.Error:
         raise ApiError(

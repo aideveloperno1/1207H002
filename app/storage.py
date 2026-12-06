@@ -53,17 +53,15 @@ def ensure(db, uid):
 
 def stamp(db, uid):
     from .resume_sources import ELIGIBLE
-    prefs = db.execute(
-        "SELECT profile_version FROM preferences WHERE uid=?", (uid,)
-    ).fetchone()
-    docs = db.execute(
-        f"SELECT d.id,d.version FROM experience_documents d WHERE d.uid=? AND {ELIGIBLE} ORDER BY d.id",
-        (uid,),
+    rows = db.execute(
+        f"""SELECT p.profile_version, g.token, d.id, d.version
+            FROM preferences p
+            LEFT JOIN grants g ON g.uid=p.uid
+            LEFT JOIN experience_documents d ON d.uid=p.uid AND {ELIGIBLE}
+            WHERE p.uid=? ORDER BY d.id""", (uid,),
     ).fetchall()
-    grant = db.execute("SELECT token FROM grants WHERE uid=?", (uid,)).fetchone()
-    return sha256(
-        repr((prefs[0], [tuple(d) for d in docs], grant[0] if grant else None)).encode()
-    ).hexdigest()
+    documents = [(row[2], row[3]) for row in rows if row[2] is not None]
+    return sha256(repr((rows[0][0], documents, rows[0][1])).encode()).hexdigest()
 
 
 def record(db, uid, key, saved=False):

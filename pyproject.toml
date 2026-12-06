@@ -15,6 +15,7 @@ dependencies = [
     "libsql>=0.1.11",
     "psycopg[binary]>=3.2,<4",
     "python-docx>=1.2,<2",
+    "psycopg-pool>=3.2,<4",
 ]
 
 [dependency-groups]

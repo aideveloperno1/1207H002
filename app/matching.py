@@ -261,7 +261,10 @@ def measure(timings, stage):
 async def select(uid, prefs, seen, scan):
     timings = prefs.get("timings", {})
     with measure(timings, "search"):
-        rows = excerpts(uid)
+        # prefs belongs to this run. Never share resume evidence across runs or users.
+        if "evidenceRows" not in prefs:
+            prefs["evidenceRows"] = await asyncio.to_thread(excerpts, uid)
+        rows = prefs["evidenceRows"]
     if not rows:
         raise ApiError(
             422, "NEEDS_DOCUMENT", "이력서나 포트폴리오를 먼저 등록해 주세요."
@@ -282,8 +285,12 @@ async def select(uid, prefs, seen, scan):
         page_budget -= 1
     ids = pool[:12]
     with measure(timings, "search"):
-        items = await asyncio.to_thread(job_catalog.details, ids)
-        ranked = await asyncio.to_thread(rank, items, rows)
+        # A rejected shortlist can leave other roles from these same postings to check.
+        if prefs.get("rankedIds") != ids:
+            items = await asyncio.to_thread(job_catalog.details, ids)
+            prefs["rankedRoles"] = await asyncio.to_thread(rank, items, rows)
+            prefs["rankedIds"] = ids
+        ranked = prefs["rankedRoles"]
     # Evaluate every role in the selected batch before declaring its postings unsuitable.
     excluded = set(scan.get("ruledOut", []))
     shortlist = [x for x in ranked if x[2]["id"] not in excluded][:8]

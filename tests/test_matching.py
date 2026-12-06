@@ -182,3 +182,34 @@ def test_one_click_continues_past_an_unsuitable_batch(monkeypatch):
         and scans == [4, 0]
         and "pageBudget" not in scan
     )
+
+def test_same_batch_reuses_ranking_without_skipping_remaining_roles(monkeypatch):
+    calls = []
+    batches = []
+    keys = list("ABCDEFGHIJKL")
+    rows = [{"id": "r", "source": "resume", "text": "Python", "document": "d"}]
+
+    def details(ids):
+        calls.append(tuple(ids))
+        return [{"id": k, "title": k, "stages": []} for k in ids]
+
+    def ranked(items, evidence):
+        assert evidence == rows
+        return [(1, item, {"id": item["id"], "label": "Developer", "requirements": [],
+                           "duties": ["Python"]}, []) for item in items]
+
+    async def reject(options, docs, **kwargs):
+        batches.append([c["role"]["id"] for c in options])
+        return None
+
+    monkeypatch.setattr(matching, "excerpts", lambda uid: rows)
+    monkeypatch.setattr(matching.job_catalog, "page", lambda *args: (keys, None, False))
+    monkeypatch.setattr(matching.job_catalog, "details", details)
+    monkeypatch.setattr(matching, "rank", ranked)
+    monkeypatch.setattr(matching, "decide", reject)
+    prefs = {"point": None, "connected": False}
+    _, scan = asyncio.run(matching.select(1, prefs, set(), {}))
+    _, scan = asyncio.run(matching.select(1, prefs, set(), scan))
+    assert batches == [keys[:8], keys[8:]]
+    assert calls == [tuple(keys)]
+    assert not scan["pool"]
