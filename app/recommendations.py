@@ -5,7 +5,7 @@ import time
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Response
 from pydantic import BaseModel, Field
 
 from . import accounts, job_catalog, llm, matching, model_consent, reports, storage, resume_sources
@@ -237,6 +237,7 @@ async def generate(uid, rid, prefs, seen, scan):
 @router.post("/recommendation-runs", status_code=202)
 async def start(
     data: Start,
+    response: Response,
     user=Depends(accounts.owner),
     key: str = Header(alias="Idempotency-Key", min_length=8, max_length=100),
 ):
@@ -290,7 +291,11 @@ async def start(
             "point": storage.load(pref["point"]) if pref["point"] else None,
         }
     if os.getenv("VERCEL") == "1":
+        prefs["timings"] = {}
         outcome = await generate(uid, rid, prefs, seen, scan)
+        response.headers["Server-Timing"] = ", ".join(
+            f"{name};dur={duration:.1f}" for name, duration in prefs["timings"].items()
+        )
         return {**result, "outcome": outcome}
     task = asyncio.create_task(generate(uid, rid, prefs, seen, scan))
     workers.add(task)
