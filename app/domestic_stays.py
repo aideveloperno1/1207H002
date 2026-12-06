@@ -161,7 +161,8 @@ async def domestic(body: GuideQuery):
             async with slots:
                 return await lookup_booking(row, guide.get("sources", []))
         booking = await cached(("booking-link", row["id"], row["address"], tuple(guide.get("sources", []))), find)
-        return {**row, "stayType":kind, "booking":booking, "searchUrl":"https://search.naver.com/search.naver?" +
+        source = next(iter(guide.get("sources", [])), None) if kind != row["stayType"] else None
+        return {**row, "stayType":kind, "typeSource":source, "booking":booking, "searchUrl":"https://search.naver.com/search.naver?" +
                 urlencode({"query":row["name"]+" "+row["address"]+" 숙소 예약"})}
 
     # Keep the cursor on the distance-ordered candidate stream when AI reclassifies

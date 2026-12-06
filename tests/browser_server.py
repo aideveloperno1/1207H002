@@ -71,7 +71,8 @@ async def local_section(body, name):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         os.environ["SERVICE03_DB"] = str(Path(folder) / "test.db")
-        os.environ.pop("GEMINI_API_KEY", None)
+        os.environ.pop("OPENAI_API_KEY", None)
+        os.environ.pop("ANTHROPIC_API_KEY", None)
         matching.select = select
         reports.section_data = local_section
         uvicorn.run(app, host="127.0.0.1", port=18033, access_log=False)

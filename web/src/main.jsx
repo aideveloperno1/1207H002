@@ -25,7 +25,7 @@ function Cover({ state, user, onStart, working, finding }) {
     : state && !state.hasDocument
       ? "이력서나 포트폴리오 중 하나를 먼저 등록해 주세요."
       : state && !state.consent
-        ? "내 정보에서 Gemini 추천 활용에 동의해 주세요."
+        ? "내 정보에서 AI 추천 활용에 동의해 주세요."
         : "";
   return (
     <main className="cover">
@@ -217,7 +217,7 @@ function Workspace({ page }) {
         </div>
       )}
       {user && page === "resume" ? (
-        <WrittenResume user={user} consent={!!state?.consent} refresh={refresh} />
+        <WrittenResume user={user} consent={!!state?.consent} provider={state?.provider} providerLabel={state?.providerLabel} refresh={refresh} />
       ) : user && page === "profile" && state ? (
         <Profile state={state} refresh={refresh} />
       ) : user && page === "saved" ? (

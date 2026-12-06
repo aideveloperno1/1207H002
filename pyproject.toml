@@ -7,7 +7,6 @@ dependencies = [
     "httpx>=0.28",
     "uvicorn>=0.34",
     "python-dotenv>=1",
-    "google-genai>=1.59",
     "cryptography>=44",
     "google-auth[requests]>=2.30",
     "beautifulsoup4>=4.13,<5",

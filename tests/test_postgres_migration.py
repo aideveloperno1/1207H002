@@ -29,7 +29,8 @@ def test_migrated_session_documents_and_bookmarks(tmp_path, monkeypatch):
         setup(pg)
         pg.execute("SET LOCAL search_path TO service03, pg_catalog")
         from scripts.migrate_accounts import DDL
-        pg.execute(DDL.with_name("003_written_resumes.sql").read_text(encoding="utf-8"), prepare=False)
+        for migration in ("003_written_resumes.sql", "004_model_consent.sql"):
+            pg.execute(DDL.with_name(migration).read_text(encoding="utf-8"), prepare=False)
     credentials = {"name": "migration-" + uuid4().hex[:8], "password": uuid4().hex}
     with TestClient(app, headers={"X-Service03": "1"}) as client:
         assert client.post("/api/account/register", json=credentials).status_code == 200
@@ -50,7 +51,7 @@ def test_migrated_session_documents_and_bookmarks(tmp_path, monkeypatch):
             src.row_factory = sqlite3.Row
             with src:
                 # The migration source in production was the original fifteen-table Turso schema.
-                for table in ("written_resumes", "resume_source_preferences"):
+                for table in ("written_resumes", "resume_source_preferences", "model_consents"):
                     assert src.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
                     src.execute(f"DROP TABLE {table}")
                 # Mirror the column spelling reported by the hosted libSQL source.

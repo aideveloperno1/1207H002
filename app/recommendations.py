@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, Field
 
-from . import accounts, matching, reports, storage, resume_sources
+from . import accounts, llm, matching, model_consent, reports, storage, resume_sources
 from .errors import ApiError
 
 router = APIRouter(prefix="/api")
@@ -55,7 +55,9 @@ async def state(user=Depends(accounts.owner)):
             "version": c["version"],
             "reportId": c["current_id"],
             "run": run_view(active) if active else None,
-            "consent": bool(pref["consent"]),
+            "consent": model_consent.allowed(db, uid),
+            "provider": llm.provider(),
+            "providerLabel": llm.LABELS[llm.provider()],
             "hasDocument": bool(doc),
             "resumeSource": resume_sources.source(db, uid),
             "writtenUpdated": written[0] if written else None,
@@ -65,6 +67,7 @@ async def state(user=Depends(accounts.owner)):
 
 class Consent(BaseModel):
     enabled: bool
+    provider: str | None = None
 
 
 @router.put("/account/consent")
@@ -74,10 +77,7 @@ def consent(data: Consent, user=Depends(accounts.owner)):
         storage.ensure(db, user["id"])
         if not data.enabled and resume_sources.source(db, user["id"]) == "written":
             resume_sources.select_source(db, user["id"], "none")
-        db.execute(
-            "UPDATE preferences SET consent=?,profile_version=profile_version+1 WHERE uid=? AND consent<>?",
-            (data.enabled, user["id"], data.enabled),
-        )
+        model_consent.update(db, user["id"], data.enabled, data.provider)
     return {"consent": data.enabled}
 
 
@@ -240,9 +240,9 @@ async def start(
         if data.mode == "first" and c["current_id"]:
             return remember(db, uid, key, data.mode, {"reportId": c["current_id"]})
         pref = db.execute("SELECT * FROM preferences WHERE uid=?", (uid,)).fetchone()
-        if not pref["consent"]:
+        if not model_consent.allowed(db, uid):
             raise ApiError(
-                422, "CONSENT", "내 정보에서 Gemini 추천 활용에 동의해 주세요."
+                422, "CONSENT", "내 정보에서 현재 AI 제공자의 추천 활용에 동의해 주세요."
             )
         if not db.execute(
             f"SELECT 1 FROM experience_documents d WHERE d.uid=? AND {resume_sources.ELIGIBLE}", (uid,)

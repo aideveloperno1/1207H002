@@ -1,15 +1,13 @@
 """Select existing PDF excerpts for recommendations without rewriting the source."""
 
 import asyncio
-import os
 import re
 from typing import Literal
 
 import httpx
-from google.genai.errors import APIError
 from pydantic import BaseModel, Field
 
-from . import agent
+from . import agent, llm
 from .experience_retrieval import UNSUPPORTED
 
 COURSE = re.compile(r"수료|실습|수강|교육\s*과정|교육에서|이수|completed (?:a |the )?course|coursework|trained in", re.I)
@@ -41,7 +39,7 @@ class Decisions(BaseModel):
     items: list[Decision] = Field(max_length=24)
 
 
-async def organize(chunks, use_ai):
+async def organize(chunks, use_ai, check_consent):
     kinds = [local_kind(c["text"]) for c in chunks]
     if not use_ai:
         return kinds, "local"
@@ -49,10 +47,11 @@ async def organize(chunks, use_ai):
     if not candidates:
         return kinds, "local"
     reviewed = 0
-    if os.getenv("GEMINI_API_KEY"):
+    if llm.key():
         try:
             async with asyncio.timeout(40):
                 for start in range(0, len(candidates), 24):
+                    check_consent()
                     batch = candidates[start:start + 24]
                     result = await agent.generate(
                         [{"index": i, "text": chunks[i]["text"]} for i in batch],
@@ -68,11 +67,11 @@ async def organize(chunks, use_ai):
                     for i, kind in decisions.items():
                         kinds[i] = "team" if kind == "skip" else kind
                     reviewed += len(batch)
-        except APIError as exc:
+        except llm.ProviderError as exc:
             if exc.code == 401 and not reviewed:
                 return kinds, "auth_error"
         except (httpx.HTTPError, TimeoutError, ValueError, OSError):
             pass
     if reviewed == len(candidates):
-        return kinds, "gemini"
+        return kinds, llm.provider()
     return kinds, "partial" if reviewed else "fallback"

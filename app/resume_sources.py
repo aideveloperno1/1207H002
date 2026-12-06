@@ -2,7 +2,7 @@
 
 import time
 from uuid import uuid4
-from . import accounts, storage
+from . import accounts, model_consent, storage
 from .errors import ApiError
 from .resume_layout import evidence
 
@@ -76,9 +76,7 @@ def publish(db, uid, body):
 
 def check_before_model(uid, docs):
     with accounts.database() as db:
-        pref = db.execute(
-            "SELECT consent FROM preferences WHERE uid=?", (uid,)
-        ).fetchone()
+        consent = model_consent.allowed(db, uid)
         permitted = {
             tuple(r)
             for r in db.execute(
@@ -88,8 +86,7 @@ def check_before_model(uid, docs):
             )
         }
     if (
-        not pref
-        or not pref[0]
+        not consent
         or any((d["document"], d["id"], d["text"]) not in permitted for d in docs)
     ):
         raise ApiError(

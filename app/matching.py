@@ -1,19 +1,18 @@
 """Select one currently open Work24 role using the owner's evidence and constraints."""
 
 import asyncio
-import os
 import re
 from datetime import datetime
 from itertools import zip_longest
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
-from google.genai.errors import APIError
 import httpx
 
 from . import (
     accounts,
     agent,
+    llm,
     calendar_api,
     commute,
     employer_places,
@@ -232,8 +231,9 @@ class Pick(BaseModel):
 
 
 async def decide(options, docs, *, uid=None):
-    if not os.getenv("GEMINI_API_KEY"):
-        raise ApiError(503, "MODEL_SETUP", "Gemini 키가 아직 설정되지 않았습니다.")
+    label = llm.LABELS[llm.provider()]
+    if not llm.key():
+        raise ApiError(503, "MODEL_SETUP", f"{label} API 키가 아직 설정되지 않았습니다.")
     payload = {
         "jobs": [
             {
@@ -273,30 +273,29 @@ async def decide(options, docs, *, uid=None):
                 Pick,
                 timeout=55,
                 max_output_tokens=1200,
-                quick_choice=True,
             )
         except ValueError:
             continue
-        except (APIError, TimeoutError, httpx.HTTPError, OSError) as exc:
+        except (llm.ProviderError, TimeoutError, httpx.HTTPError, OSError) as exc:
             if attempt == 0 and (
                 getattr(exc, "code", 0) in {500, 502, 503, 504}
                 or isinstance(exc, (TimeoutError, httpx.TimeoutException))
             ):
                 continue
             messages = {
-                400: "Gemini 요청 설정이나 API 키를 확인해 주세요.",
-                401: "Gemini 인증키가 유효하지 않습니다.",
-                403: "Gemini 모델 접근 권한이 없습니다.",
-                404: "설정한 Gemini 모델을 현재 키로 사용할 수 없습니다.",
-                429: "Gemini 사용 한도에 도달했습니다. 잠시 뒤 다시 시도하세요.",
-                503: "Gemini 서비스가 일시적으로 응답하지 않습니다.",
+                400: f"{label} 요청 설정이나 API 키를 확인해 주세요.",
+                401: f"{label} 인증키가 유효하지 않습니다.",
+                403: f"{label} 모델 접근 권한이 없습니다.",
+                404: f"설정한 {label} 모델을 현재 키로 사용할 수 없습니다.",
+                429: f"{label} 사용 한도에 도달했습니다. 잠시 뒤 다시 시도하세요.",
+                503: f"{label} 서비스가 일시적으로 응답하지 않습니다.",
             }
             msg = messages.get(
                 getattr(exc, "code", 0),
-                "Gemini 응답을 받을 수 없습니다. 다시 시도해 주세요.",
+                f"{label} 응답을 받을 수 없습니다. 다시 시도해 주세요.",
             )
             if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
-                msg = "Gemini 추천 응답 시간이 초과되었습니다. 다시 시도해 주세요."
+                msg = f"{label} 추천 응답 시간이 초과되었습니다. 다시 시도해 주세요."
             raise ApiError(503, "MODEL_UNAVAILABLE", msg) from None
         if pick.option == pick.excerpt == pick.duty == -1:
             return None

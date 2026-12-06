@@ -101,7 +101,8 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
         best = min(payload["jobs"], key=lambda j: j["minutes"])
         return matching.Pick(option=best["option"], excerpt=1, duty=0)
 
-    monkeypatch.setenv("GEMINI_API_KEY", "fixture")
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
     monkeypatch.setattr(matching.agent, "generate", model)
 
     async def exercise(closest):
@@ -125,7 +126,8 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
 
 
 def test_invalid_model_output_is_never_published(monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", "fixture")
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
     call = AsyncMock(return_value=matching.Pick(option=42, excerpt=0, duty=0))
     monkeypatch.setattr(matching.agent, "generate", call)
     try:

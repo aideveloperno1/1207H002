@@ -53,7 +53,8 @@ def main(base_url):
     api("POST", "account/register", json=credentials)
     client.headers["X-Account"] = user
     try:
-        api("PUT", "account/consent", json={"enabled": True})
+        provider = api("GET", "recommendation-state")["provider"]
+        api("PUT", "account/consent", json={"enabled": True, "provider": provider})
         for kind, text in [
             (
                 "resume",

@@ -90,7 +90,8 @@ def test_full_account_flow(tmp_path, monkeypatch):
 
             await register("applicant")
             assert (await run(0, "first")).status_code == 422
-            await c.put("/api/account/consent", json={"enabled": True})
+            recipient = (await state())["provider"]
+            (await c.put("/api/account/consent", json={"enabled": True, "provider": recipient})).raise_for_status()
             data = (
                 await c.post(
                     "/api/account/experience-documents",

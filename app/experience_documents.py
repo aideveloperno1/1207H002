@@ -12,7 +12,7 @@ from pydantic import Field
 from pypdf import PdfReader
 from starlette.concurrency import run_in_threadpool
 
-from . import accounts, storage, credentials
+from . import accounts, storage, credentials, model_consent
 from .errors import ApiError
 from .experience_organization import organize
 from .experience_retrieval import MODEL, clean, encode
@@ -237,12 +237,14 @@ async def organize_draft(doc_id: str, body: OrganizeRequest, user=Depends(accoun
         doc = detail(db, uid, doc_id)
         if doc["status"] != "draft" or doc["version"] != body.version:
             raise changed()
-    if body.useAI:
+    def check_consent():
         with accounts.database() as db:
-            pref=db.execute("SELECT consent FROM preferences WHERE uid=?",(uid,)).fetchone()
-        if not pref or not pref[0]:
-            raise ApiError(409,"CONSENT","내 정보에서 Gemini 문서 활용에 동의해 주세요.")
-    kinds, mode = await organize(doc["chunks"], body.useAI)
+            if not model_consent.allowed(db, uid):
+                raise ApiError(409, "CONSENT", "내 정보에서 현재 AI 제공자의 문서 활용에 동의해 주세요.")
+
+    if body.useAI:
+        check_consent()
+    kinds, mode = await organize(doc["chunks"], body.useAI, check_consent)
     kinds = ["personal" if credentials.documented(c["text"]) else kind
              for c,kind in zip(doc["chunks"],kinds,strict=True)]
     with accounts.database() as db:

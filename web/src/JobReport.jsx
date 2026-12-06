@@ -254,6 +254,7 @@ export default function JobReport({
                             >
                               <b>{p.name}</b>
                               <span>직선 {dist(p.distance)}</span>
+                              {p.typeSource && <a href={p.typeSource} target="_blank" rel="noreferrer">숙소 유형 출처 ↗</a>}
                               <a
                                 href={p.booking?.url || p.searchUrl}
                                 target="_blank"

@@ -85,7 +85,7 @@ export default function Profile({ state, refresh }) {
               setConsent(enabled);
               act(async () => {
                 try {
-                  await api("account/consent", "PUT", { enabled });
+                  await api("account/consent", "PUT", { enabled, provider: state.provider });
                 } catch (err) {
                   setConsent(!enabled);
                   throw err;
@@ -93,7 +93,7 @@ export default function Profile({ state, refresh }) {
               });
             }}
           />
-          연락처를 가린 경험 발췌를 Gemini의 문서 정리와 공고 추천에 사용합니다.
+          연락처를 가린 경험 발췌를 {state.providerLabel}에 보내 문서를 정리하고 공고를 추천받습니다.
         </label>
         {["resume", "portfolio"].map((kind) => {
           const current = docs.find(

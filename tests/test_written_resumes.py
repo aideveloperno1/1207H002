@@ -64,7 +64,7 @@ def test_written_resume_lifecycle_and_pdf_coexistence(tmp_path, monkeypatch):
         selection = dict(revision, source="written")
         assert c.put("/api/account/resume-source", json=selection).status_code == 422
         c.put(
-            "/api/account/resume-source", json=dict(selection, consent=True)
+            "/api/account/resume-source", json=dict(selection, consent=True, provider=c.get("/api/recommendation-state").json()["provider"])
         ).raise_for_status()
         with accounts.database() as db:
             uid = db.execute("SELECT id FROM users WHERE name=?", (name,)).fetchone()[0]
