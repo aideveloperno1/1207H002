@@ -90,7 +90,7 @@ async def section_data(body, name):
     }
 
 
-async def fill(uid, body, name):
+async def resolved_section(body, name):
     try:
         result = await asyncio.wait_for(section_data(body, name), timeout=85)
     except Exception as exc:
@@ -101,6 +101,33 @@ async def fill(uid, body, name):
             if isinstance(exc, ApiError)
             else "자료를 불러오지 못했습니다. 다시 조회해 주세요.",
         )
+    return result
+
+
+async def prepare_reserve(body, point, route=None):
+    # Use the private origin only for this owner's route query. Persist its
+    # result with the draft, without copying the profile into the public brief.
+    working = {**body, "originPoint": point, "initialTransit": route}
+    setup(working)
+    sections = working["sections"]
+    if route and route.get("status") and not route.get("routes") and sections["transit"]["status"] == "loading":
+        sections["transit"] = status_message("unavailable", route["status"])
+
+    async def brief():
+        try:
+            body["postingSummary"] = await asyncio.wait_for(posting_summary.generate(body), timeout=40)
+        except Exception as exc:
+            body["summaryError"] = exc.message if isinstance(exc, ApiError) else "AI 요약을 불러오지 못했습니다."
+
+    async def resolve(name):
+        sections[name] = await resolved_section(working, name)
+
+    await asyncio.gather(brief(), *(resolve(k) for k in SECTIONS if sections[k]["status"] == "loading"))
+    body.update(sections=sections, revision=working["revision"], routeIndex=0)
+
+
+async def fill(uid, body, name):
+    result = await resolved_section(body, name)
     with accounts.database() as db:
         db.execute("BEGIN IMMEDIATE")
         for table, field in (("reports", "id"), ("saved_reports", "report_id")):

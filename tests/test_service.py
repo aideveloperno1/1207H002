@@ -14,6 +14,8 @@ def test_full_account_flow(tmp_path, monkeypatch):
 
     reserve_entered, reserve_release = asyncio.Event(), asyncio.Event()
     model_batches = []
+    monkeypatch.setattr(reports.posting_summary, "generate", AsyncMock(return_value={"status": "ready", "duties": ["개발"]}))
+
 
     async def provider(uid, prefs, seen, scan):
         model_batches.append(set(seen))
@@ -50,7 +52,8 @@ def test_full_account_flow(tmp_path, monkeypatch):
         if prefs.get("reserve"):
             reserve_entered.set()
             await reserve_release.wait()
-            for posting, end in [("closed", "20000101"), ("B", "20991231")]:
+            for posting in [k for k in "BCD" if k not in seen][:prefs["vacancies"]]:
+                end = "20991231"
                 draft = {**report, "posting": posting, "end": end, "title": posting}
                 draft.pop("intro")
                 queue.append({"report": draft, "chunk": doc["id"], "fact": "개발"})
@@ -177,7 +180,17 @@ def test_full_account_flow(tmp_path, monkeypatch):
             assert (await state())["version"] == visible["version"]
             b = await next_report()
             assert b["posting"] == "B" and len(model_batches) == 2
+            assert b["postingSummary"]["status"] == "ready"
+            reserve_entered.clear()
+            reserve_release.clear()
+            refill = asyncio.create_task(prepare())
+            await asyncio.wait_for(reserve_entered.wait(), 5)
+            assert model_batches[-1] == {"A", "B", "C"}
             cc = await next_report()
+            # C opens while the refill for D is still in flight.
+            assert not refill.done() and cc["postingSummary"]["status"] == "ready"
+            reserve_release.set()
+            assert (await refill).json() == {"status": "ready", "count": 1}
             assert (
                 cc["posting"] == "C"
                 and cc["sections"]["housing"]["status"] == "needs_input"
@@ -283,3 +296,28 @@ def test_section_failure_and_snapshot(tmp_path, monkeypatch):
             ]
             == "unavailable"
         )
+
+def test_closed_reserve_cannot_be_opened():
+    from app.recommendations import consume_prepared
+    scan = {"prepared": [{"report": {"posting": "closed", "end": "20000101"}}]}
+    assert consume_prepared(None, 1, "run", {}, {}, scan, set(), "") is None
+    assert scan["prepared"] == []
+
+
+def test_warm_report_keeps_other_sections_on_provider_failure(monkeypatch):
+    calls = []
+    async def section(body, name):
+        calls.append(name)
+        assert body["originPoint"]["lat"] == 37
+        if name == "stays":
+            raise TimeoutError()
+        return {"status": "ready", "data": {"sample": name}}
+
+    monkeypatch.setattr(reports, "section_data", section)
+    monkeypatch.setattr(reports.posting_summary, "generate", AsyncMock(side_effect=TimeoutError()))
+    report = {"remote": False, "destination": {"lat": 37, "lng": 127}}
+    asyncio.run(reports.prepare_reserve(report, {"lat": 37, "lng": 126}))
+    assert set(calls) == set(reports.SECTIONS)
+    assert report["sections"]["stays"]["status"] == "unavailable" and report["summaryError"]
+    assert all(report["sections"][k]["status"] == "ready" for k in ("transit", "meals", "housing"))
+    assert "originPoint" not in report

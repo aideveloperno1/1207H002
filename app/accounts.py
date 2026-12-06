@@ -220,6 +220,7 @@ def save_origin(data: Origin, user=Depends(owner)):
     with database() as db:
         storage.ensure(db,user["id"])
         db.execute("UPDATE preferences SET point=?,origin_version=origin_version+1,profile_version=profile_version+1 WHERE uid=?",(storage.dump({"address":data.origin,"lat":data.lat,"lng":data.lng}),user["id"]))
+        db.execute("UPDATE cycles SET scan='{}' WHERE uid=?", (user["id"],))
         db.execute("UPDATE users SET origin=? WHERE id=?", (data.origin, user["id"]))
     return {"origin": data.origin}
 

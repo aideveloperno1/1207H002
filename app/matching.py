@@ -379,7 +379,7 @@ async def select(uid, prefs, seen, scan):
         if d
     ][:20]
     reserve = prefs.get("reserve", False)
-    choices = await decide(viable, docs, uid=uid, timings=timings, limit=2 if reserve else 1) if viable else []
+    choices = await decide(viable, docs, uid=uid, timings=timings, limit=prefs.get("vacancies", 2) if reserve else 1) if viable else []
     if not choices:
         excluded.update(c["role"]["id"] for c in options)
     # A runner-up is still eligible. Drop a posting only after all its roles
@@ -403,6 +403,10 @@ async def select(uid, prefs, seen, scan):
             {"report": draft, "chunk": doc["id"], "fact": c["duties"][index]}
             for draft, (c, doc, index) in zip(drafts, choices, strict=True)
         ]
+        prefs["reserveRoutes"] = {
+            draft["posting"]: candidate["routes"].get(draft["destination"]["address"])
+            for draft, (candidate, _, _) in zip(drafts, choices, strict=True) if draft["destination"]
+        }
         return drafts[0], scan
     first = drafts[0]
     c, doc, index = choices[0]

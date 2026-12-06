@@ -23,4 +23,5 @@ def update(db, uid, enabled, displayed_provider):
     # Retire legacy permission for requests served by older deployments.
     db.execute("UPDATE preferences SET consent=0 WHERE uid=? AND consent<>0", (uid,))
     if change.rowcount:
+        db.execute("UPDATE cycles SET scan='{}' WHERE uid=?", (uid,))
         db.execute("UPDATE preferences SET profile_version=profile_version+1 WHERE uid=?", (uid,))

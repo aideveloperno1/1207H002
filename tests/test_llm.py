@@ -39,6 +39,7 @@ def test_consent_is_specific_to_displayed_recipient(monkeypatch):
     db = sqlite3.connect(":memory:")
     db.executescript("CREATE TABLE users(id INTEGER PRIMARY KEY); INSERT INTO users VALUES(1);"
                      "CREATE TABLE preferences(uid INTEGER PRIMARY KEY,consent INTEGER,profile_version INTEGER);"
+                     "CREATE TABLE cycles(uid INTEGER PRIMARY KEY,scan TEXT);"
                      "INSERT INTO preferences VALUES(1,1,0);")
     db.executescript((ROOT / "migrations/004_model_consent.sql").read_text(encoding="utf-8"))
     monkeypatch.setenv("LLM_PROVIDER","openai")
