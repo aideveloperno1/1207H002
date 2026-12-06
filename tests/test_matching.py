@@ -102,7 +102,7 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
         return matching.RankedPicks(picks=[
             matching.Pick(option=job["option"], excerpt=1, duty=0)
             for job in sorted(payload["jobs"], key=lambda j: j["minutes"])
-        ])
+        ] + [matching.Pick(option=50, excerpt=0, duty=20)])
 
     monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "fixture")

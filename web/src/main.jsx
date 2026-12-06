@@ -148,6 +148,16 @@ function Workspace({ page }) {
           timer = setTimeout(poll, 1100);
           return;
         }
+        if (v.status === "done" && v.report && v.state?.reportId === v.report.id && location.hash === "#report") {
+          // The server returned the committed report and current state together.
+          ++epoch.current;
+          setState(v.state);
+          setBody(v.report);
+          setHasMore(false);
+          setMessage("");
+          setRequest(null);
+          return;
+        }
         const current = await refresh();
         if (!active) return;
         const more = v.status === "continue" && !current.run &&
