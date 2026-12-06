@@ -43,7 +43,11 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
             "company": "공개 기관",
         }
 
-    monkeypatch.setattr(matching.job_catalog, "page", lambda terms, cursor: (list("ABC"), None, False))
+    def page(terms, cursor, *, seen):
+        assert seen == {"shown"}
+        return list("ABCD"), None, False
+
+    monkeypatch.setattr(matching.job_catalog, "page", page)
 
     def detail(k):
         stage = {
@@ -57,7 +61,7 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
             "id": k,
             "label": "SQL 분석",
             "duties": ["Python SQL reporting"],
-            "requirements": [],
+            "requirements": ["사회복지사 자격증 소지자 필수"] if k == "D" else [],
             "preferred": [],
             "documents": [],
             "regions": ["서울"],
@@ -103,17 +107,20 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
     monkeypatch.setattr(matching.agent, "generate", model)
 
     async def exercise(closest):
-        report, _ = await matching.select(
+        report, scan = await matching.select(
             1,
             {
                 "origin": "private origin",
                 "point": {"closest": closest},
                 "connected": True,
             },
-            set(),
+            {"shown"},
             {},
         )
         assert report["posting"] == closest and report["documentId"] == "doc2"
+        # D failed a mandatory licence check. The other qualified job and
+        # the job with a changeable calendar conflict remain available.
+        assert set(scan["pool"]) == set("ABC") - {closest}
         jobs = payloads[-1]["jobs"]
         assert len(jobs) == 2 and "private origin" not in str(payloads[-1])
         assert "2026-12-09" not in str(payloads[-1])
@@ -203,12 +210,13 @@ def test_same_batch_reuses_ranking_without_skipping_remaining_roles(monkeypatch)
         return None
 
     monkeypatch.setattr(matching, "excerpts", lambda uid: rows)
-    monkeypatch.setattr(matching.job_catalog, "page", lambda *args: (keys, None, False))
+    monkeypatch.setattr(matching.job_catalog, "page", lambda *args, **kwargs: (keys, None, False))
     monkeypatch.setattr(matching.job_catalog, "details", details)
     monkeypatch.setattr(matching, "rank", ranked)
     monkeypatch.setattr(matching, "decide", reject)
     prefs = {"point": None, "connected": False}
     _, scan = asyncio.run(matching.select(1, prefs, set(), {}))
+    assert scan["pool"] == keys[8:] and scan["window"] == keys[8:]
     _, scan = asyncio.run(matching.select(1, prefs, set(), scan))
     assert batches == [keys[:8], keys[8:]]
     assert calls == [tuple(keys)]

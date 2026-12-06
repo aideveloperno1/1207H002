@@ -275,22 +275,24 @@ async def select(uid, prefs, seen, scan):
         scan = {"day": day, "catalog": "general-v1", "pool": [], "more": True}
     pool = [key for key in scan["pool"] if key not in seen]
     terms = job_catalog.search_terms(rows)
-    while len(pool) < 12 and scan["more"] and page_budget > 0:
+    window = [key for key in scan.get("window", []) if key in pool]
+    while not window and len(pool) < 12 and scan["more"] and page_budget > 0:
         with measure(timings, "search"):
             keys, cursor, more = await asyncio.to_thread(
-                job_catalog.page, terms, scan.get("cursor")
+                job_catalog.page, terms, scan.get("cursor"), seen=seen
             )
         pool.extend(key for key in keys if key not in seen and key not in pool)
         scan.update(cursor=cursor, more=more)
         page_budget -= 1
-    ids = pool[:12]
+    ids = window or pool[:12]
+    id_set = set(ids)
     with measure(timings, "search"):
         # A rejected shortlist can leave other roles from these same postings to check.
-        if prefs.get("rankedIds") != ids:
+        if "rankedRoles" not in prefs or not id_set.issubset(prefs["rankedIds"]):
             items = await asyncio.to_thread(job_catalog.details, ids)
             prefs["rankedRoles"] = await asyncio.to_thread(rank, items, rows)
             prefs["rankedIds"] = ids
-        ranked = prefs["rankedRoles"]
+        ranked = [entry for entry in prefs["rankedRoles"] if entry[1]["id"] in id_set]
     # Evaluate every role in the selected batch before declaring its postings unsuitable.
     excluded = set(scan.get("ruledOut", []))
     shortlist = [x for x in ranked if x[2]["id"] not in excluded][:8]
@@ -317,12 +319,13 @@ async def select(uid, prefs, seen, scan):
         )
     for c in options:
         c["schedule"] = schedule(c["stages"], spans)
-    viable = [
-        c
-        for c in options
-        if c["schedule"] != "필수 일정 겹침"
-        and credentials.supported(c["role"]["requirements"], rows)
-    ]
+    viable = []
+    for candidate in options:
+        role = candidate["role"]
+        if not credentials.supported(role["requirements"], rows):
+            excluded.add(role["id"])
+        elif candidate["schedule"] != "필수 일정 겹침":
+            viable.append(candidate)
     commute_candidates = viable[:3] if prefs["point"] else []
     with measure(timings, "geocode"):
         place_lists = await asyncio.gather(*(locations(c["item"], c["role"]) for c in commute_candidates))
@@ -357,11 +360,17 @@ async def select(uid, prefs, seen, scan):
     choice = await decide(viable, docs, uid=uid, timings=timings) if viable else None
     if not choice:
         excluded.update(c["role"]["id"] for c in options)
-        remaining = {role["id"] for _, _, role, _ in ranked} - excluded
-        if not remaining:
-            pool = pool[len(ids) :]
-            excluded.clear()
-    scan.update(pool=pool, ruledOut=list(excluded), pageBudget=page_budget)
+    # A runner-up is still eligible. Drop a posting only after all its roles
+    # are ruled out, or once the owner is about to see it.
+    remaining_posts = {item["id"] for _, item, role, _ in ranked if role["id"] not in excluded}
+    if choice:
+        remaining_posts.discard(choice[0]["item"]["id"])
+    pool = [key for key in pool if key not in id_set or key in remaining_posts]
+    partial = [role["id"] for _, item, role, _ in ranked
+               if item["id"] in remaining_posts and role["id"] in excluded]
+    # Finish the rest of a rejected batch before admitting a new batch.
+    window = [] if choice else [key for key in ids if key in remaining_posts]
+    scan.update(pool=pool, window=window, ruledOut=partial, pageBudget=page_budget)
     if not choice:
         return None, scan
     c, doc, index = choice
