@@ -2,10 +2,10 @@
 
 from contextlib import contextmanager
 
-import psycopg
 from psycopg.rows import no_result
 
 from .sql_rows import NamedRow
+from .pg_pool import connection_pool
 
 
 def named_rows(cursor):
@@ -47,8 +47,7 @@ class PostgresSession:
 
 @contextmanager
 def database(url):
-    with psycopg.connect(url, row_factory=named_rows, connect_timeout=10,
-                         prepare_threshold=None) as connection:
+    with connection_pool(url, named_rows).connection() as connection:
         connection.execute("SET LOCAL ROLE service03_career_preview_app")
         connection.execute("SET LOCAL search_path TO pg_catalog, service03_career_preview, public")
         yield PostgresSession(connection)

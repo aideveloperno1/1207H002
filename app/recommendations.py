@@ -17,8 +17,11 @@ log = logging.getLogger(__name__)
 
 
 def state_row(db, uid):
-    storage.ensure(db, uid)
-    return db.execute("SELECT * FROM cycles WHERE uid=?", (uid,)).fetchone()
+    row = db.execute("SELECT c.* FROM cycles c JOIN preferences p ON p.uid=c.uid WHERE c.uid=?", (uid,)).fetchone()
+    if row is None:
+        storage.ensure(db, uid)
+        return db.execute("SELECT * FROM cycles WHERE uid=?", (uid,)).fetchone()
+    return row
 
 
 def stale_runs(db, uid):
