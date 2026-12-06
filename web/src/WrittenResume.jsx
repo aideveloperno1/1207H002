@@ -53,24 +53,18 @@ function Paper({ view }) {
   const b = view.basic;
   return (
     <article className="resume-paper output-paper">
-      <h1>이력서</h1>
-      {b.name && <h2 className="person-name">{b.name}</h2>}
-      {b.role && <p>{b.role}</p>}
+      <h1>{b.name || "이력서"}</h1>
+      {b.role && <p className="resume-role">{b.role}</p>}
       {(b.email || b.phone) && (
         <p>{[b.phone, b.email].filter(Boolean).join(" · ")}</p>
       )}
       {b.intro && <p>{b.intro}</p>}
       {view.sections.map((s) => {
-        const columns = [
-          ["date", "기간 / 일자"],
-          ["title", "내용"],
-          ["state", "상태 / 등급"],
-        ].filter(([k]) => s.rows.some((r) => r[k]));
-        const table = s.rows.every((r) => !r.notes.length && !r.url);
+        const columns = s.columns;
         return (
           <section key={s.key}>
             <h2>{s.label}</h2>
-            {table ? (
+            {columns.length > 0 ? (
               <table>
                 <thead>
                   <tr>
@@ -92,22 +86,23 @@ function Paper({ view }) {
             ) : (
               s.rows.map((r, i) => (
                 <div key={i} className="output-entry">
-                  {(r.title || r.date || r.state) && (
+                  {(r.title || r.date) && (
                     <h3>
                       {r.title}{" "}
                       <small>
-                        {[r.date, r.state].filter(Boolean).join(" · ")}
+                        {r.date}
                       </small>
                     </h3>
                   )}
+                  {r.meta && <p className="resume-meta">{r.meta}</p>}
                   {r.notes.map((n) => (
-                    <p key={n.label}>
-                      <strong>{n.label}</strong> {n.text}
+                    <p key={n.key}>
+                      {n.label && <strong>{n.label} </strong>}{n.text}
                     </p>
                   ))}
                   {r.url && (
                     <a href={r.url} target="_blank" rel="noreferrer">
-                      {r.url}
+                      {s.key === "projects" ? "프로젝트 보기" : "링크 열기"}
                     </a>
                   )}
                 </div>
@@ -116,6 +111,7 @@ function Paper({ view }) {
           </section>
         );
       })}
+      {view.trailingIntro && <section><h2>자기소개</h2><p>{view.trailingIntro}</p></section>}
     </article>
   );
 }
