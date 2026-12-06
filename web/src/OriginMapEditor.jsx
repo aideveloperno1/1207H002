@@ -1,4 +1,4 @@
-import React,{lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
+import React,{lazy,Suspense,useCallback,useEffect,useId,useRef,useState} from 'react';
 import {fetchJson} from './api.js';
 import LocationMap from './LocationMap.jsx';
 const OpenStreetPicker = lazy(() => import('./OpenStreetPicker.jsx'));
@@ -34,7 +34,13 @@ export function useOriginEditor(seed){
     try{
       const result=await fetchJson('map/places',{query:query.trim()},ctl.signal);
       if(!ctl.signal.aborted){
-        setKey(result.javascriptKey);setPlaces(result.places);
+        const addresses=new Set();
+        const unique=result.places.filter(place=>{
+          const address=place.address.trim().replace(/\s+/g,' ');
+          if(addresses.has(address))return false;
+          addresses.add(address);return true;
+        });
+        setKey(result.javascriptKey);setPlaces(unique);
         setMessage(result.places.length?'':'검색 결과가 없습니다. 지도를 눌러 직접 선택할 수 있습니다.');
       }
     }catch(err){if(!ctl.signal.aborted)setMessage(err.message)}
@@ -49,20 +55,27 @@ export function useOriginEditor(seed){
 
 export function OriginFields({editor,onConfirm,children,label="출발지",confirmLabel,saving,unchanged}){
   const {query,edit,search,places,point,choosePlace,message,pending,key}=editor;
+  const group=useId();
   return <div className="origin-map-editor">
+    {children}
     <form className="inline job-search" onSubmit={search}>
       <label>{label} 주소 또는 장소명<input type="search" value={query} maxLength={100}
         placeholder="예: 서울시청 또는 세종대로 110" onChange={e=>edit(e.target.value)}/></label>
-      <button disabled={!query.trim()}>카카오 주소 검색</button>
+      <button disabled={!query.trim()}>주소 검색</button>
     </form>
-    <small>지도에서 지점을 누르거나 주소를 검색해 선택하세요.</small>
-    {children}
     {message&&<p role="status">{message}</p>}
+    {places.length>0&&<ul className="address-results" aria-label="주소 검색 결과">
+      {places.map(p=>{
+        const text=p.name && p.name!==p.address ? p.address+" · "+p.name : p.address;
+        return <li key={p.address}><label title={text}>
+          <input type="radio" name={group} checked={point===p} onChange={()=>choosePlace(p)}/>
+          <span>{text}</span>
+        </label></li>;
+      })}
+    </ul>}
     {point?.address&&!unchanged&&<div className="origin-confirm" aria-live="polite"><div><strong>{point.name||point.address}</strong>
       {point.name&&point.name!==point.address&&<p>{point.address}</p>}</div>
       <button type="button" className="primary" disabled={pending||saving} onClick={()=>onConfirm(point,key)}>{confirmLabel}</button></div>}
-    {places.length>0&&<div className="map-choices">{places.map((p,i)=><button key={i} type="button"
-      aria-pressed={p===point} onClick={()=>choosePlace(p)}>{p.name}{p.name!==p.address&&<small>{p.address}</small>}</button>)}</div>}
   </div>;
 }
 
