@@ -198,6 +198,8 @@ async def generate(uid, rid, prefs, seen, scan):
                     if status == "continue"
                     else "현재 추천할 공고를 모두 확인했어요."
                 }
+                if status == "continue":
+                    result["nextVersion"] = c["version"] + 1
             scan["profileStamp"] = run["stamp"]
             db.execute(
                 "UPDATE cycles SET version=version+1,scan=? WHERE uid=?",

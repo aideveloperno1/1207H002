@@ -71,7 +71,24 @@ test("프로필 등록부터 추천, 저장, 재조회, 비교, 초기화까지"
   await brand.click();
   await page.getByRole("button", { name: "다른 공고 추천받기" }).click();
   await expect(page.getByRole("heading", { name: "B 채용" })).toBeVisible();
+  let releaseContinuation;
+  const gate = new Promise(resolve => { releaseContinuation = resolve; });
+  const continuation = req =>
+    req.method() === "POST" && req.url().endsWith("/api/recommendation-runs") &&
+    req.headers()["idempotency-key"]?.startsWith("continue-");
+  await page.route("**/api/recommendation-runs", async route => {
+    if (continuation(route.request())) await gate;
+    await route.continue();
+  });
+  const resumed = page.waitForRequest(continuation);
   await page.getByRole("button", { name: "다른 공고 추천받기" }).click();
+  try {
+    await expect(page.getByRole("heading", { name: "다른 공고를 찾고 있어요" })).toBeVisible();
+    await resumed;
+    await expect(page.getByRole("heading", { name: "B 채용" })).toHaveCount(0);
+  } finally {
+    releaseContinuation();
+  }
   await expect(page.getByRole("heading", { name: "C 채용" })).toBeVisible();
   await page.getByRole("button", { name: "공고 저장" }).click();
   await page.reload();

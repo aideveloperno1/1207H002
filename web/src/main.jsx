@@ -13,6 +13,8 @@ import Saved from "./Saved.jsx";
 import { selectMaterial } from "./resumeSelection.js";
 import "./style.css";
 
+const MAX_AUTO_CONTINUATIONS = 5;
+const AUTO_SEARCH_WINDOW_MS = 120_000;
 const sections = [
   "공고 주요 내용",
   "교통편",
@@ -95,9 +97,12 @@ function Workspace({ page }) {
   );
   const [state, setState] = useState(null),
     [body, setBody] = useState(null),
-    [requestedRun, setRequestedRun] = useState(null),
+    [request, setRequest] = useState(null),
+    [starting, setStarting] = useState(false),
+    [hasMore, setHasMore] = useState(false),
     [loadAttempt, setLoadAttempt] = useState(0);
-  const run = requestedRun || state?.run?.runId;
+  const run = request?.runId || state?.run?.runId;
+  const finding = starting || !!run;
   const reportId = state?.reportId;
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
@@ -121,13 +126,13 @@ function Workspace({ page }) {
       return;
     }
     let active = true;
-    api("reports/" + reportId)
+    api("reports/" + reportId + "?load_sections=false")
       .then((b) => { if (active) setBody(b); })
       .catch((e) => { if (active) setMessage(e.message); });
     return () => { active = false; };
   }, [api, page, reportId, loadAttempt]);
   useEffect(() => {
-    if (!run) return;
+    if (!run || starting) return;
     let active = true,
       timer;
     async function poll() {
@@ -138,13 +143,33 @@ function Workspace({ page }) {
           timer = setTimeout(poll, 1100);
           return;
         }
-        setMessage(v.message || "");
-        await refresh();
-        if (active) setRequestedRun(null);
+        const current = await refresh();
+        if (!active) return;
+        const more = v.status === "continue" && !current.run &&
+          current.version === v.nextVersion && (!request || current.reportId === request.fromReport);
+        if (more && request && current.hasDocument && current.consent && location.hash === "#report" &&
+            request.remaining > 0 && Date.now() < request.until) {
+          // All tabs resuming the same completed batch reuse the same command.
+          const resumed = await api("recommendation-runs", "POST", {
+            mode: request.fromReport ? "next" : "first", expectedVersion: v.nextVersion,
+          }, "continue-" + run);
+          if (active) setRequest({ ...request, runId: resumed.runId, remaining: request.remaining - 1 });
+          return;
+        }
+        setHasMore(more);
+        setMessage(more
+          ? "이번에 확인한 공고에서 적합한 공고를 찾지 못했습니다. 남은 공고를 이어서 확인할 수 있습니다."
+          : v.status === "continue" ? "" : v.message || "");
+        setRequest(null);
       } catch (e) {
         if (active) {
           setMessage(e.message);
-          timer = setTimeout(poll, 3500);
+          if (e.code) {
+            setRequest(null);
+            refresh().catch(() => {});
+          } else {
+            timer = setTimeout(poll, 3500);
+          }
         }
       }
     }
@@ -153,7 +178,7 @@ function Workspace({ page }) {
       active = false;
       clearTimeout(timer);
     };
-  }, [api, run, refresh]);
+  }, [api, run, request, starting, refresh]);
   useEffect(() => {
     if (
       page !== "report" ||
@@ -233,22 +258,29 @@ function Workspace({ page }) {
         window.location.hash = "profile";
         return;
       }
+      setStarting(true);
+      setHasMore(false);
       window.location.hash = "report";
-      const res = await api(
-        "recommendation-runs",
-        "POST",
-        { mode: current.reportId ? "next" : "first", expectedVersion: current.version },
-        crypto.randomUUID(),
-      );
-      if (res.runId) setRequestedRun(res.runId);
-      else await refresh();
+      const until = Date.now() + AUTO_SEARCH_WINDOW_MS;
+      try {
+        const res = await api(
+          "recommendation-runs",
+          "POST",
+          { mode: current.reportId ? "next" : "first", expectedVersion: current.version },
+          crypto.randomUUID(),
+        );
+        if (res.runId) setRequest({ runId: res.runId, fromReport: current.reportId, remaining: MAX_AUTO_CONTINUATIONS, until });
+        else await refresh();
+      } finally {
+        setStarting(false);
+      }
     });
   }
   const working = busy || !!run;
   const actions = (
     <>
       <button className="primary" disabled={working} onClick={next}>
-        {run ? "다음 공고를 찾는 중…" : "다른 공고 추천받기"}
+        {hasMore ? "남은 공고 이어서 찾기" : "다른 공고 추천받기"}
       </button>
       <button
         disabled={busy || !!body?.savedId}
@@ -276,6 +308,13 @@ function Workspace({ page }) {
         <Profile state={state} refresh={refresh} />
       ) : user && page === "saved" ? (
         <Saved api={api} />
+      ) : user && page === "report" && finding ? (
+        <main className="page" aria-busy="true">
+          <h1>{reportId ? "다른 공고를 찾고 있어요" : "추천 공고를 찾고 있어요"}</h1>
+          <p role="status">{request?.remaining < MAX_AUTO_CONTINUATIONS
+            ? "앞서 확인한 후보를 건너뛰고 다음 후보를 확인하고 있습니다."
+            : "이미 본 공고를 제외하고 내 경험과 맞는 공고를 확인하고 있습니다."}</p>
+        </main>
       ) : user && page === "report" && body && body.id === state?.reportId ? (
         <main className="page">
           <JobReport
@@ -292,7 +331,7 @@ function Workspace({ page }) {
           {working ? <p role="status">추천 공고를 찾는 중…</p>
             : (!state || state.reportId) && !message ? <p role="status">공고를 불러오는 중…</p>
             : (!state || state.reportId) ? <button onClick={() => { setMessage(""); setLoadAttempt(n => n + 1); }}>다시 불러오기</button>
-            : <button className="primary" onClick={next}>내 공고 추천받기</button>}
+            : <button className="primary" onClick={next}>{hasMore ? "남은 공고 이어서 찾기" : "내 공고 추천받기"}</button>}
         </main>
       ) : (
         <Cover user={user} state={state} onStart={next} working={working} finding={!!run} />
