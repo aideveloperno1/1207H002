@@ -355,6 +355,7 @@ async def select(uid, prefs, seen, scan):
                 "closesAt",
                 "checkedAt",
                 "postingVersion",
+                "postingFacts",
                 "conditions",
                 "workplace",
                 "remotePossible",

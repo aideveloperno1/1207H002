@@ -3,6 +3,7 @@ import { HousingTable } from "./HousingPrices.jsx";
 import FareRoutes, { FareRoutePicker } from "./FareRoutes.jsx";
 import LocationMap from "./LocationMap.jsx";
 import OriginMapEditor from "./OriginMapEditor.jsx";
+import PostingBrief from "./PostingBrief.jsx";
 
 export const won = (n) =>
   n == null ? "미확인" : Number(n).toLocaleString("ko-KR") + "원";
@@ -28,20 +29,6 @@ const when = (s) =>
         minute: "2-digit",
       })
     : "";
-function List({ title, rows }) {
-  return (
-    rows?.length > 0 && (
-      <div>
-        <h4>{title}</h4>
-        <ul>
-          {rows.map((x, i) => (
-            <li key={i}>{x}</li>
-          ))}
-        </ul>
-      </div>
-    )
-  );
-}
 export default function JobReport({
   body: b,
   api,
@@ -86,34 +73,20 @@ export default function JobReport({
         <div className="meta">
           {b.company} · {b.role}
         </div>
-        <h1>{b.title}</h1>
+        <div className="report-title">
+          <h1>{b.title}</h1>
+          {b.url && <a className="button source-link" href={b.url} target="_blank" rel="noreferrer">
+            {/^https?:\/\/(?:www\.)?work24\.go\.kr\//i.test(b.url) ? "고용24 공고 원문 보기" : "공고 원문 보기"} <span aria-hidden="true">↗</span>
+          </a>}
+        </div>
         <div className="report-date">
-          {b.deadlineLabel ? "접수 마감 · " + b.deadlineLabel : `접수 ${date(b.start)} ~ ${date(b.end)}`}
+          접수 마감 · {b.deadlineLabel || (b.postingVersion || !b.end ? "원문 확인 필요" : date(b.end))}
           {b.checkedAt && <small> · 공고 확인 {when(b.checkedAt)}</small>}
         </div>
-        {b.intro && <p className="intro">{b.intro}</p>}
-        <a
-          className="source-link"
-          href={b.url}
-          target="_blank"
-          rel="noreferrer"
-        >
-          공고 원문 보기 ↗
-        </a>
         {actions && <div className="report-actions">{actions}</div>}
       </header>
       <section className="report-section">
-        <h2>공고 주요 내용</h2>
-        <List title="담당 업무" rows={b.duties} />
-        <List title="근무 조건" rows={b.conditions} />
-        <List title="지원 자격" rows={b.requirements} />
-        <List title="우대 사항" rows={b.preferred} />
-        <List title="제출 서류" rows={b.documents} />
-        {b.method && (
-          <p>
-            <b>지원 방법</b> {b.method}
-          </p>
-        )}
+        <PostingBrief key={b.id} body={b} api={api} readonly={readonly} />
         <h4>전형 일정</h4>
         <p>{b.schedule}</p>
         {b.stages.map((s, i) => (
@@ -121,17 +94,10 @@ export default function JobReport({
             {s.name} · {s.start?.replace("T", " ") || "일시 미확인"}
           </p>
         ))}
-        <h4>근무지</h4>
-        <p>
-          {b.remote
-            ? "원격 근무"
-            : b.destination?.address || b.workplace ||
-              b.regions.join(" · ") ||
-              "상세 주소 미확인"}
-        </p>
-        {b.remotePossible && <p>재택근무 가능</p>}
         {!readonly && !b.remote && (
           <>
+            <h4>교통·주변 정보 조회 위치</h4>
+            {b.destination?.address && <p>{b.destination.address}</p>}
             <div className="pills">
               {b.places.map((p) => (
                 <button

@@ -96,6 +96,15 @@ def report_item(r):
         "postingVersion": r["posting_version"],
         "remotePossible": r["remote_possible"],
         "workplace": address,
+        "postingFacts": {
+            "salary": r["salary"],
+            "workplace": " ".join(filter(None, ("재택근무 가능" if r["remote_possible"] else None, address))),
+            "employmentType": r["employment_type"],
+            "hours": r["hours"],
+            "workPattern": r["work_pattern"],
+            "experience": r["experience"],
+            "education": r["education"],
+        },
         "conditions": [
             v
             for v in (r["employment_type"], r["salary"], r["hours"], r["work_pattern"])

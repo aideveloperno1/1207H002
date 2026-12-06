@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
-from . import accounts, commute, domestic_stays, housing, meals, storage
+from . import accounts, commute, domestic_stays, housing, job_catalog, meals, posting_summary, storage
 from .errors import ApiError
 from .kakao_map import Coordinates
 
@@ -152,6 +152,45 @@ async def read(rid: str, user=Depends(accounts.owner)):
         result = view(db, user["id"], body)
     await resume(user["id"], body)
     return result
+
+
+async def posting_brief(uid, key, *, saved=False):
+    with accounts.database() as db:
+        body = storage.load(storage.record(db, uid, key, saved)["body"])
+    if "postingSummary" in body:
+        return {"summary": body["postingSummary"], "facts": body.get("postingFacts")}
+    facts = body.get("postingFacts")
+    if facts is None and body.get("postingVersion"):
+        # An older saved report may refer to a posting that was edited or closed since.
+        try:
+            items = await asyncio.to_thread(job_catalog.details, [body["posting"]])
+        except ApiError:
+            items = []
+        if items and items[0]["postingVersion"] == body["postingVersion"]:
+            facts = items[0]["postingFacts"]
+    summary = await posting_summary.generate(body)
+    with accounts.database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        latest = storage.load(storage.record(db, uid, key, saved)["body"])
+        if "postingSummary" in latest:
+            return {"summary": latest["postingSummary"], "facts": latest.get("postingFacts")}
+        for table, column in (("reports", "id"), ("saved_reports", "report_id")):
+            row = db.execute(
+                f"SELECT id,body FROM {table} WHERE uid=? AND {column}=?", (uid, body["id"])
+            ).fetchone()
+            if row:
+                current = storage.load(row["body"])
+                current["postingSummary"] = summary
+                if facts is not None:
+                    current["postingFacts"] = facts
+                db.execute(f"UPDATE {table} SET body=? WHERE uid=? AND id=?",
+                           (storage.dump(current), uid, row["id"]))
+    return {"summary": summary, "facts": facts}
+
+
+@router.post("/{rid}/posting-summary")
+async def summary(rid: str, user=Depends(accounts.owner)):
+    return await posting_brief(user["id"], rid)
 
 
 class Change(BaseModel):

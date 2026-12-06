@@ -67,6 +67,11 @@ def remove(sid: str, user=Depends(accounts.owner)):
     return {"removed": True}
 
 
+@router.post("/saved/{sid}/posting-summary")
+async def summary(sid: str, user=Depends(accounts.owner)):
+    return await reports.posting_brief(user["id"], sid, saved=True)
+
+
 class Compare(BaseModel):
     ids: list[str] = Field(min_length=2, max_length=3)
 

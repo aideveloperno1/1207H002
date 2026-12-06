@@ -315,6 +315,21 @@ ol {
 .report-head h1 {
   font-size: clamp(1.7rem, 4vw, 2.6rem);
 }
+.report-title { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: .75rem; margin-bottom: .75rem; }
+.report-title h1 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.report-title a { white-space: nowrap; }
+@media (max-width: 450px) {
+  .report-title a { font-size: .84rem; padding: .45rem .55rem; }
+}
+.brief-duties ul { margin: 0; }
+.brief-original { margin-block: .75rem; }
+.brief-original summary { cursor: pointer; color: var(--green); }
+.posting-facts { margin: .9rem 0 .5rem; }
+.posting-facts > div { display: grid; grid-template-columns: minmax(4.6rem, 6rem) 1fr; gap: .6rem; padding: .42rem 0; border-top: 1px solid var(--line); }
+.posting-facts dt { font-weight: 700; }
+.posting-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.brief-reason { border-left: 3px solid var(--green); padding-left: .8rem; margin-top: 1.2rem; }
+.brief-reason h3 { font-size: 1rem; }
 .meta {
   color: var(--green);
   font-weight: 700;
