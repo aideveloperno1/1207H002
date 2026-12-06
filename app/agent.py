@@ -61,3 +61,52 @@ async def generate(
                 ),
             )
         return schema.model_validate_json(result.text or "")
+
+async def generate_claude_pick(payload, instruction, schema, *, timeout=55):
+    fields = ("option", "excerpt", "duty")
+    async with asyncio.timeout(timeout):
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                "https://api.anthropic.com/v1/messages",
+                headers={
+                    "x-api-key": os.environ["ANTHROPIC_API_KEY"].strip(),
+                    "anthropic-version": "2023-06-01",
+                },
+                json={
+                    "model": os.getenv("ANTHROPIC_MODEL")
+                    or "claude-haiku-4-5-20251001",
+                    "max_tokens": 256,
+                    "system": instruction,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": json.dumps(payload, ensure_ascii=False),
+                        }
+                    ],
+                    "output_config": {
+                        "format": {
+                            "type": "json_schema",
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    field: {"type": "integer"} for field in fields
+                                },
+                                "required": list(fields),
+                                "additionalProperties": False,
+                            },
+                        }
+                    },
+                },
+            )
+            response.raise_for_status()
+
+        result = response.json()
+        if result.get("stop_reason") != "end_turn":
+            raise ValueError("Claude did not complete the recommendation")
+
+        output = "".join(
+            block["text"]
+            for block in result.get("content", [])
+            if block.get("type") == "text"
+        )
+        return schema.model_validate_json(output)
