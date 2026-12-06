@@ -177,7 +177,8 @@ def finish(db, uid, rid, c, prefs, scan, choice, stamp):
             originPoint=prefs["point"],
             originVersion=prefs["originVersion"],
         )
-        reports.setup(choice)
+        if "sections" not in choice:
+            reports.setup(choice)
         db.execute(
             "INSERT INTO reports VALUES(?,?,?,?,?)",
             (
@@ -327,40 +328,92 @@ async def reserve(data: Reserve, user=Depends(accounts.owner)):
         stamp = storage.stamp(db, uid)
         if scan.get("profileStamp") != stamp or scan.get("day") != day or not model_consent.allowed(db, uid):
             return {"status": "stale"}
-        if scan.get("prepared") or scan.get("reservedFor") == data.reportId:
-            return {"status": "ready", "count": len(scan.get("prepared", []))}
+        queue = scan.get("prepared", [])
+        ready = [entry for entry in queue if "sections" in entry["report"]]
+        legacy = [entry for entry in queue if "sections" not in entry["report"]]
+        if len(ready) >= 2 or (scan.get("reservedFor") == data.reportId and not legacy):
+            return {"status": "ready", "count": len(ready)}
         if scan.get("reserveLease", {}).get("until", 0) > time.time() or db.execute(
             "SELECT 1 FROM runs WHERE uid=? AND state='running' AND until_time>=?", (uid, time.time())
         ).fetchone():
             return {"status": "busy"}
-        scan["reserveLease"] = {"token": token, "until": time.time() + 70}
+        cycle = c["cycle"]
+        scan["prepared"] = ready
+        scan["reserveLease"] = {"token": token, "until": time.time() + 165}
         db.execute("UPDATE cycles SET scan=? WHERE uid=?", (storage.dump(scan), uid))
         seen = seen_postings(db, uid, c["cycle"])
         prefs = preferences(user, db.execute("SELECT * FROM preferences WHERE uid=?", (uid,)).fetchone())
         prefs["reserve"] = True
+    additions = list(legacy)
+    seen.update(entry["report"]["posting"] for entry in queue)
+    deadline = time.monotonic() + 55
+    updated = scan.copy()
+    updated.pop("prepared", None)
     try:
-        _, updated = await asyncio.wait_for(find_report(uid, prefs, seen, scan), timeout=55)
+        while len(ready) + len(additions) < 2:
+            prefs["vacancies"] = 2 - len(ready) - len(additions)
+            choice, updated = await asyncio.wait_for(
+                find_report(uid, prefs, seen, updated), timeout=max(0, deadline - time.monotonic())
+            )
+            batch = updated.pop("prepared", [])
+            fresh = [e for e in batch if e["report"]["posting"] not in seen][:prefs["vacancies"]]
+            if not choice or not fresh:
+                break
+            additions.extend(fresh)
+            seen.update(e["report"]["posting"] for e in fresh)
     except Exception as exc:
-        log.info("Reserve search unavailable: %s", type(exc).__name__)
+        log.info("Reserve selection unavailable: %s", type(exc).__name__)
         updated = None
+    def publish(entries, finished):
+        return store_reserve(uid, cycle, token, stamp, day, data.reportId, entries,
+                             updated if finished else None, finished)
+
+    # Check ownership and consent again after selection, before using the origin.
+    if publish([], False)["status"] == "stale":
+        return {"status": "stale", "count": 0}
+    async with asyncio.TaskGroup() as group:
+        tasks = [
+            group.create_task(reports.prepare_reserve(
+                e["report"], prefs["point"], prefs.get("reserveRoutes", {}).get(e["report"]["posting"])
+            )) for e in additions
+        ]
+        if len(tasks) > 1:
+            await tasks[0]
+            publish(additions[:1], False)
+    return publish(additions, True)
+
+
+def store_reserve(uid, cycle, token, stamp, day, report_id, additions, updated, finished):
     with accounts.database() as db:
         db.execute("BEGIN IMMEDIATE")
         c = db.execute("SELECT * FROM cycles WHERE uid=?", (uid,)).fetchone()
         if not c:
             return {"status": "stale"}
         previous = storage.load(c["scan"])
-        if (c["current_id"] != data.reportId or c["version"] != data.expectedVersion
-                or previous.get("reserveLease", {}).get("token") != token):
-            return {"status": "stale"}
+        if c["cycle"] != cycle or previous.get("reserveLease", {}).get("token") != token:
+            return {"status": "stale", "count": 0}
         if storage.stamp(db, uid) != stamp or not model_consent.allowed(db, uid) or matching.today().isoformat() != day:
-            updated = None
-        if updated is not None:
-            updated["profileStamp"] = stamp
+            db.execute("UPDATE cycles SET scan='{}' WHERE uid=?", (uid,))
+            return {"status": "stale", "count": 0}
+        # Ready entries may have been opened while their replacements were in flight.
+        shown = seen_postings(db, uid, cycle)
+        merged = list(previous.get("prepared", []))
+        occupied = shown | {e["report"]["posting"] for e in merged}
+        for entry in additions:
+            key = entry["report"]["posting"]
+            if len(merged) < 2 and key not in occupied:
+                merged.append(entry)
+                occupied.add(key)
         final = updated if updated is not None else previous
-        final.pop("reserveLease", None)
-        final["reservedFor"] = data.reportId
+        final["prepared"] = merged
+        final["pool"] = [key for key in final.get("pool", []) if key not in shown]
+        final["profileStamp"] = stamp
+        if finished:
+            final.pop("reserveLease", None)
+            final["reservedFor"] = report_id
         db.execute("UPDATE cycles SET scan=? WHERE uid=?", (storage.dump(final), uid))
-        return {"status": "ready" if updated is not None else "unavailable", "count": len(final.get("prepared", []))}
+        return {"status": "ready" if updated is not None or merged else "unavailable", "count": len(merged)}
+
 
 
 @router.post("/recommendation-runs", status_code=202)
@@ -402,10 +455,13 @@ async def start(
         if scan.get("profileStamp") != stamp:
             scan = {}
         lease = scan.get("reserveLease", {})
+        if (scan.get("day") == matching.today().isoformat() and scan.get("prepared")
+                and "sections" not in scan["prepared"][0]["report"]):
+            return {"preparing": True, "prepareReport": c["current_id"]}
         if (not scan.get("prepared") and lease.get("until", 0) > time.time()
                 and scan.get("day") == matching.today().isoformat()):
             return {"preparing": True}
-        if lease:
+        if lease and lease.get("until", 0) <= time.time():
             # An expired worker may still finish while this foreground run is active.
             scan.pop("reserveLease", None)
             db.execute("UPDATE cycles SET scan=? WHERE uid=?", (storage.dump(scan), uid))

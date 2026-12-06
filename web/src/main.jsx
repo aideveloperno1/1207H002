@@ -112,16 +112,22 @@ function Workspace({ page }) {
   useEffect(() => {
     if (!user || page !== "report" || !reportId || body?.id !== reportId || finding
         || !state?.consent || !state?.hasDocument) return;
-    const timer = setTimeout(() => {
-      const promise = api("recommendation-reserve", "POST", {
-        reportId, expectedVersion: state.version,
-      }).catch(() => null);
-      reserveRequest.current = promise;
-      promise.finally(() => {
+    let active = true;
+    async function replenish() {
+      await reserveRequest.current;
+      while (active) {
+        const promise = api("recommendation-reserve", "POST", {
+          reportId, expectedVersion: state.version,
+        }).catch(() => null);
+        reserveRequest.current = promise;
+        const result = await promise;
         if (reserveRequest.current === promise) reserveRequest.current = null;
-      });
-    }, 0);
-    return () => clearTimeout(timer);
+        if (result?.status !== "busy") return;
+        await new Promise(resolve => setTimeout(resolve, 1800));
+      }
+    }
+    const timer = setTimeout(replenish, 0);
+    return () => { active = false; clearTimeout(timer); };
   }, [api, user, page, reportId, body?.id, finding, state?.version, state?.consent, state?.hasDocument]);
 
   const startRun = useCallback(async (args, key) => {
@@ -130,7 +136,11 @@ function Workspace({ page }) {
       const result = await api("recommendation-runs", "POST", args, key);
       if (!result.preparing) return result;
       if (location.hash !== "#report") throw new Error("추천 화면에서 다시 조회해 주세요.");
-      await (reserveRequest.current || new Promise(resolve => setTimeout(resolve, 1200)));
+      if (result.prepareReport && !reserveRequest.current) {
+        await api("recommendation-reserve", "POST", { reportId: result.prepareReport, expectedVersion: args.expectedVersion });
+      }
+      const delay = new Promise(resolve => setTimeout(resolve, 1500));
+      await (reserveRequest.current ? Promise.race([reserveRequest.current, delay]) : delay);
     }
   }, [api]);
   const refresh = useCallback(async () => {

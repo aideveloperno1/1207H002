@@ -75,6 +75,7 @@ def record(db, uid, key, saved=False):
 
 
 def redact(db, uid, *, document=None, origin=False):
+    db.execute("UPDATE cycles SET scan='{}' WHERE uid=?", (uid,))
     for table in ("reports", "saved_reports"):
         for row in db.execute(
             f"SELECT id,body FROM {table} WHERE uid=?", (uid,)

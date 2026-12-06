@@ -12,18 +12,18 @@ function Fact({ label, values, missing }) {
 export default function PostingBrief({ body, api, readonly }) {
   const path = readonly ? "saved/" + body.savedId : "reports/" + body.id;
   const [result, setResult] = useState(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(body.summaryError || "");
   const [attempt, setAttempt] = useState(0);
   const stored = body.postingSummary;
   const hasStored = !!stored;
   useEffect(() => {
-    if (hasStored || result) return;
+    if (hasStored || result || (body.summaryError && !attempt)) return;
     let active = true;
     api(path + "/posting-summary", "POST", {})
       .then(value => { if (active) setResult(value); })
       .catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
-  }, [path, api, hasStored, result, attempt]);
+  }, [path, api, hasStored, result, attempt, body.summaryError]);
   const brief = stored || result?.summary;
   const facts = body.postingFacts || result?.facts;
   const waiting = !brief && !error;
