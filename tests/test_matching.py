@@ -102,17 +102,18 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
         return matching.RankedPicks(picks=[
             matching.Pick(option=job["option"], excerpt=1, duty=0)
             for job in sorted(payload["jobs"], key=lambda j: j["minutes"])
-        ] + [matching.Pick(option=50, excerpt=0, duty=20)])
+        ])
 
     monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "fixture")
     monkeypatch.setattr(matching.agent, "generate", model)
 
-    async def exercise(closest):
+    async def exercise(closest, reserve=False):
         report, scan = await matching.select(
             1,
             {
                 "origin": "private origin",
+                "reserve": reserve,
                 "point": {"closest": closest},
                 "connected": True,
             },
@@ -122,17 +123,21 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
         assert report["posting"] == closest and report["documentId"] == "doc2"
         # D failed a mandatory licence check. The other qualified job and
         # the job with a changeable calendar conflict remain available.
-        assert set(scan["pool"]) == set("ABC") - {closest}
-        queued, = scan["prepared"]
-        assert queued["report"]["posting"] == (set("BC") - {closest}).pop()
-        assert queued["chunk"] == "chunk2" and "intro" not in queued["report"]
-        assert "initialTransit" not in queued["report"] and "private origin" not in str(queued)
+        if reserve:
+            assert set(scan["pool"]) == set("ABC")
+            queued = scan["prepared"]
+            assert [q["report"]["posting"] for q in queued] == [closest, (set("BC") - {closest}).pop()]
+            assert all(q["chunk"] == "chunk2" and "intro" not in q["report"] for q in queued)
+            assert "initialTransit" not in str(queued) and "private origin" not in str(queued)
+        else:
+            assert set(scan["pool"]) == set("ABC") - {closest}
+            assert not scan.get("prepared")
         jobs = payloads[-1]["jobs"]
         assert len(jobs) == 2 and "private origin" not in str(payloads[-1])
         assert "2026-12-09" not in str(payloads[-1])
 
     asyncio.run(exercise("B"))
-    asyncio.run(exercise("C"))
+    asyncio.run(exercise("C", reserve=True))
 
 
 def test_invalid_model_output_is_never_published(monkeypatch):

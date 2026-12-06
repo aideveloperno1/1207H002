@@ -108,6 +108,31 @@ function Workspace({ page }) {
     [message, setMessage] = useState("");
   const epoch = useRef(0),
     lock = useRef(false);
+  const reserveRequest = useRef(null);
+  useEffect(() => {
+    if (!user || page !== "report" || !reportId || body?.id !== reportId || finding
+        || !state?.consent || !state?.hasDocument) return;
+    const timer = setTimeout(() => {
+      const promise = api("recommendation-reserve", "POST", {
+        reportId, expectedVersion: state.version,
+      }).catch(() => null);
+      reserveRequest.current = promise;
+      promise.finally(() => {
+        if (reserveRequest.current === promise) reserveRequest.current = null;
+      });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [api, user, page, reportId, body?.id, finding, state?.version, state?.consent, state?.hasDocument]);
+
+  const startRun = useCallback(async (args, key) => {
+    // The same command joins the reserve request, including one started in another tab.
+    for (;;) {
+      const result = await api("recommendation-runs", "POST", args, key);
+      if (!result.preparing) return result;
+      if (location.hash !== "#report") throw new Error("추천 화면에서 다시 조회해 주세요.");
+      await (reserveRequest.current || new Promise(resolve => setTimeout(resolve, 1200)));
+    }
+  }, [api]);
   const refresh = useCallback(async () => {
     const token = ++epoch.current;
     const { report, ...s } = await api(location.hash === "#report"
@@ -165,7 +190,7 @@ function Workspace({ page }) {
         if (more && request && current.hasDocument && current.consent && location.hash === "#report" &&
             request.remaining > 0 && Date.now() < request.until) {
           // All tabs resuming the same completed batch reuse the same command.
-          const resumed = await api("recommendation-runs", "POST", {
+          const resumed = await startRun({
             mode: request.fromReport ? "next" : "first", expectedVersion: v.nextVersion,
           }, "continue-" + run);
           if (active) setRequest({ ...request, runId: resumed.runId, outcome: resumed.outcome, remaining: request.remaining - 1 });
@@ -193,7 +218,7 @@ function Workspace({ page }) {
       active = false;
       clearTimeout(timer);
     };
-  }, [api, run, request, starting, refresh]);
+  }, [api, run, request, starting, refresh, startRun]);
   useEffect(() => {
     if (
       page !== "report" ||
@@ -279,9 +304,7 @@ function Workspace({ page }) {
       window.location.hash = "report";
       const until = Date.now() + AUTO_SEARCH_WINDOW_MS;
       try {
-        const res = await api(
-          "recommendation-runs",
-          "POST",
+        const res = await startRun(
           { mode: current.reportId ? "next" : "first", expectedVersion: current.version },
           crypto.randomUUID(),
         );

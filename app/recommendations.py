@@ -136,6 +136,21 @@ def check_version(c, version):
         )
 
 
+def seen_postings(db, uid, cycle):
+    return {r[0] for r in db.execute(
+        "SELECT posting FROM reports WHERE uid=? AND cycle=?", (uid, cycle)
+    )}
+
+
+def preferences(user, pref):
+    return {
+        "origin": user["origin"],
+        "connected": user["connected"],
+        "originVersion": pref["origin_version"],
+        "point": storage.load(pref["point"]) if pref["point"] else None,
+    }
+
+
 async def find_report(uid, prefs, seen, scan):
     # The same click can continue past a batch with no qualified role. Keep a
     # per-run page and time ceiling so retries cannot fan out indefinitely.
@@ -199,6 +214,12 @@ def finish(db, uid, rid, c, prefs, scan, choice, stamp):
     return {"status": status, **result}
 
 
+def attach_report(db, uid, outcome, report):
+    provider = llm.provider()
+    outcome["state"] = state_view(read_state(db, uid, provider), provider)
+    outcome["report"] = reports.view(db, uid, report)
+
+
 def consume_prepared(db, uid, rid, cycle, prefs, scan, seen, stamp):
     queue = scan.get("prepared", [])
     while queue:
@@ -216,9 +237,7 @@ def consume_prepared(db, uid, rid, cycle, prefs, scan, seen, stamp):
         report["intro"] = matching.introduction(row[0], entry["fact"])
         scan["pool"] = [key for key in scan["pool"] if key != report["posting"]]
         outcome = finish(db, uid, rid, cycle, prefs, scan, report, stamp)
-        provider = llm.provider()
-        outcome["state"] = state_view(read_state(db, uid, provider), provider)
-        outcome["report"] = reports.view(db, uid, report)
+        attach_report(db, uid, outcome, report)
         return outcome
     return None
 
@@ -268,6 +287,8 @@ async def generate(uid, rid, prefs, seen, scan):
             if choice and not job_catalog.confirm(choice, db):
                 raise ApiError(409, "CLOSED", "조회 중 공고 내용이나 접수 상태가 바뀌었습니다. 다시 시도해 주세요.")
             outcome = finish(db, uid, rid, c, prefs, scan, choice, run["stamp"])
+            if choice and os.getenv("VERCEL") == "1":
+                attach_report(db, uid, outcome, choice)
         if choice and os.getenv("VERCEL") != "1":
             await reports.resume(uid, choice)
         return outcome
@@ -284,6 +305,60 @@ async def generate(uid, rid, prefs, seen, scan):
                 (storage.dump(result), uid, rid),
             )
         return {"status": "failed", **result}
+
+
+class Reserve(Version):
+    reportId: str
+
+
+@router.post("/recommendation-reserve")
+async def reserve(data: Reserve, user=Depends(accounts.owner)):
+    # A separate, client-initiated request keeps the function alive on Vercel
+    # while the current report is already visible. The lease spans instances.
+    uid = user["id"]
+    token = uuid4().hex
+    day = matching.today().isoformat()
+    with accounts.database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        c = state_row(db, uid)
+        if c["current_id"] != data.reportId or c["version"] != data.expectedVersion:
+            return {"status": "stale"}
+        scan = storage.load(c["scan"])
+        stamp = storage.stamp(db, uid)
+        if scan.get("profileStamp") != stamp or scan.get("day") != day or not model_consent.allowed(db, uid):
+            return {"status": "stale"}
+        if scan.get("prepared") or scan.get("reservedFor") == data.reportId:
+            return {"status": "ready", "count": len(scan.get("prepared", []))}
+        if scan.get("reserveLease", {}).get("until", 0) > time.time() or db.execute(
+            "SELECT 1 FROM runs WHERE uid=? AND state='running' AND until_time>=?", (uid, time.time())
+        ).fetchone():
+            return {"status": "busy"}
+        scan["reserveLease"] = {"token": token, "until": time.time() + 70}
+        db.execute("UPDATE cycles SET scan=? WHERE uid=?", (storage.dump(scan), uid))
+        seen = seen_postings(db, uid, c["cycle"])
+        prefs = preferences(user, db.execute("SELECT * FROM preferences WHERE uid=?", (uid,)).fetchone())
+        prefs["reserve"] = True
+    try:
+        _, updated = await asyncio.wait_for(find_report(uid, prefs, seen, scan), timeout=55)
+    except Exception as exc:
+        log.info("Reserve search unavailable: %s", type(exc).__name__)
+        updated = None
+    with accounts.database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        c = state_row(db, uid)
+        previous = storage.load(c["scan"])
+        if (c["current_id"] != data.reportId or c["version"] != data.expectedVersion
+                or previous.get("reserveLease", {}).get("token") != token):
+            return {"status": "stale"}
+        if storage.stamp(db, uid) != stamp or not model_consent.allowed(db, uid) or matching.today().isoformat() != day:
+            updated = None
+        if updated is not None:
+            updated["profileStamp"] = stamp
+        final = updated if updated is not None else previous
+        final.pop("reserveLease", None)
+        final["reservedFor"] = data.reportId
+        db.execute("UPDATE cycles SET scan=? WHERE uid=?", (storage.dump(final), uid))
+        return {"status": "ready" if updated is not None else "unavailable", "count": len(final.get("prepared", []))}
 
 
 @router.post("/recommendation-runs", status_code=202)
@@ -321,27 +396,25 @@ async def start(
                 422, "NEEDS_DOCUMENT", "이력서 또는 포트폴리오를 등록해 주세요."
             )
         stamp = storage.stamp(db, uid)
+        scan = storage.load(c["scan"])
+        if scan.get("profileStamp") != stamp:
+            scan = {}
+        lease = scan.get("reserveLease", {})
+        if (not scan.get("prepared") and lease.get("until", 0) > time.time()
+                and scan.get("day") == matching.today().isoformat()):
+            return {"preparing": True}
+        if lease:
+            # An expired worker may still finish while this foreground run is active.
+            scan.pop("reserveLease", None)
+            db.execute("UPDATE cycles SET scan=? WHERE uid=?", (storage.dump(scan), uid))
         rid = uuid4().hex
         db.execute(
             "INSERT INTO runs(id,uid,cycle,version,stamp,state,until_time) VALUES(?,?,?,?,?,'running',?)",
             (rid, uid, c["cycle"], c["version"], stamp, time.time() + 205),
         )
         result = remember(db, uid, key, data.mode, {"runId": rid})
-        seen = {
-            r[0]
-            for r in db.execute(
-                "SELECT posting FROM reports WHERE uid=? AND cycle=?", (uid, c["cycle"])
-            )
-        }
-        scan = storage.load(c["scan"])
-        if scan.get("profileStamp") != stamp:
-            scan = {}
-        prefs = {
-            "origin": user["origin"],
-            "connected": user["connected"],
-            "originVersion": pref["origin_version"],
-            "point": storage.load(pref["point"]) if pref["point"] else None,
-        }
+        seen = seen_postings(db, uid, c["cycle"])
+        prefs = preferences(user, pref)
         if scan.get("day") != matching.today().isoformat():
             scan.pop("prepared", None)
         if scan.get("prepared") and not (prefs["connected"] and timed_stages(scan)):
