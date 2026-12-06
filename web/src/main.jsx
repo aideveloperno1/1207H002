@@ -350,7 +350,7 @@ function App() {
       <header className="top" id="home">
         <div className="top-inner">
           <a className="brand" href="#home">
-            <span aria-hidden="true">≋</span> 일자리 리포트
+            <span aria-hidden="true">≋</span> 일자리 리포트 · 추천 테스트
           </a>
           <nav aria-label="주요 메뉴">
             {account.user &&

@@ -28,7 +28,7 @@ class PostgresSession:
     def lock_writes(self):
         # Preserve the existing immediate write transactions across Vercel instances.
         if not self.write_locked:
-            self.connection.execute("SELECT pg_advisory_xact_lock(1207002, 3)")
+            self.connection.execute("SELECT pg_advisory_xact_lock(1207002, 4463039)")
             self.write_locked = True
 
     def execute(self, statement, params=()):
@@ -49,5 +49,6 @@ class PostgresSession:
 def database(url):
     with psycopg.connect(url, row_factory=named_rows, connect_timeout=10,
                          prepare_threshold=None) as connection:
-        connection.execute("SET LOCAL search_path TO pg_catalog, service03, public")
+        connection.execute("SET LOCAL ROLE service03_career_preview_app")
+        connection.execute("SET LOCAL search_path TO pg_catalog, service03_career_preview, public")
         yield PostgresSession(connection)
