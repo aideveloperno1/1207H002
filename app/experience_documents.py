@@ -12,7 +12,7 @@ from pydantic import Field
 from pypdf import PdfReader
 from starlette.concurrency import run_in_threadpool
 
-from . import accounts, storage, credentials, model_consent
+from . import accounts, storage, credentials, model_consent, resume_sources
 from .errors import ApiError
 from .experience_organization import organize
 from .experience_retrieval import MODEL, clean, encode
@@ -218,6 +218,7 @@ class Edit(Input):
 class Review(Input):
     version: int
     chunks: list[Edit] = Field(min_length=1, max_length=240)
+    registerOnly: bool = False
 
 
 class OrganizeRequest(Input):
@@ -291,15 +292,22 @@ def activate(doc_id: str, body: Review, user=Depends(accounts.owner)):
         db.execute("BEGIN IMMEDIATE")
         if get_doc(db, uid, doc_id)["version"] != body.version:
             raise changed()
-        for previous in db.execute("SELECT id FROM experience_documents WHERE uid=? AND kind=? AND status='active' AND id<>?",(uid,doc["kind"],doc_id)):
-            storage.redact(db,uid,document=previous["id"])
+        previous = db.execute(
+            "SELECT id,status FROM experience_documents WHERE uid=? AND kind=? AND status IN ('active','paused')",
+            (uid, doc["kind"]),
+        ).fetchone()
+        status = previous["status"] if previous else "active"
+        if not previous and body.registerOnly:
+            if doc["kind"] == "portfolio":
+                status = "paused"
+            elif resume_sources.source(db, uid) == "pdf":
+                resume_sources.select_source(db, uid, "none")
+        if previous and previous["id"] != doc_id:
+            storage.redact(db, uid, document=previous["id"])
+            db.execute("DELETE FROM experience_documents WHERE uid=? AND id=?", (uid, previous["id"]))
         db.execute(
-            "DELETE FROM experience_documents WHERE uid=? AND kind=? AND status='active' AND id<>?",
-            (uid, doc["kind"], doc_id),
-        )
-        db.execute(
-            "UPDATE experience_documents SET status='active',version=version+1 WHERE id=?",
-            (doc_id,),
+            "UPDATE experience_documents SET status=?,version=version+1 WHERE id=?",
+            (status, doc_id),
         )
         for old in doc["chunks"]:
             edit = edits[old["id"]]
@@ -319,6 +327,34 @@ def activate(doc_id: str, body: Review, user=Depends(accounts.owner)):
                 ),
             )
         return detail(db, uid, doc_id)
+
+
+class PortfolioUse(Input):
+    version: int
+    enabled: bool
+    consent: bool = False
+    provider: str | None = None
+
+
+@router.put("/{doc_id}/recommendation-use")
+def select_portfolio(doc_id: str, body: PortfolioUse, user=Depends(accounts.owner)):
+    uid = user["id"]
+    with accounts.database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        doc = get_doc(db, uid, doc_id)
+        if doc["kind"] != "portfolio" or doc["status"] == "draft" or doc["version"] != body.version:
+            raise changed()
+        storage.ensure(db, uid)
+        if body.enabled:
+            resume_sources.allow_material(db, uid, "portfolio", body.consent, body.provider)
+        status = "active" if body.enabled else "paused"
+        if status != doc["status"]:
+            db.execute(
+                "UPDATE experience_documents SET status=?,version=version+1 WHERE uid=? AND id=?",
+                (status, uid, doc_id),
+            )
+            db.execute("UPDATE preferences SET profile_version=profile_version+1 WHERE uid=?", (uid,))
+        return get_doc(db, uid, doc_id)
 
 
 @router.delete("/{doc_id}")

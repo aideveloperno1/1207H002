@@ -10,7 +10,7 @@ import Profile from "./Profile.jsx";
 import WrittenResume from "./WrittenResume.jsx";
 import JobReport from "./JobReport.jsx";
 import Saved from "./Saved.jsx";
-import { selectResume } from "./resumeSelection.js";
+import { selectMaterial } from "./resumeSelection.js";
 import "./style.css";
 
 const sections = [
@@ -28,7 +28,9 @@ function Cover({ state, user, onStart, working, finding }) {
         ? "저장한 작성 이력서로 추천받을 수 있어요."
         : state.hasResumePdf
           ? "등록한 이력서 PDF로 추천받을 수 있어요."
-          : "이력서나 포트폴리오 중 하나를 먼저 등록해 주세요."
+          : state.portfolioRevision
+            ? "등록한 포트폴리오로 추천받을 수 있어요."
+            : "이력서나 포트폴리오 중 하나를 먼저 등록해 주세요."
       : state && !state.consent
         ? "내 정보에서 AI 추천 활용에 동의해 주세요."
         : "";
@@ -48,11 +50,22 @@ function Cover({ state, user, onStart, working, finding }) {
           이력서와 포트폴리오, 출발지와 일정을 바탕으로
           <br className="desktop" /> 나에게 맞는 일자리 한 곳을 소개합니다.
         </p>
-        <button className="primary hero-btn" onClick={onStart} disabled={working}
-          aria-describedby={hint ? "recommendation-hint" : undefined}>
-          {finding ? "추천 공고를 찾는 중…" : "내 공고 추천받기"} <span aria-hidden="true">→</span>
-        </button>
-        {hint && <small id="recommendation-hint">{hint}</small>}
+        {finding ? (
+          <a className="button primary hero-btn" href="#report">
+            추천 진행 상황 보기 <span aria-hidden="true">→</span>
+          </a>
+        ) : (
+          <>
+            <div className="cover-actions">
+              <button className="primary hero-btn" onClick={onStart} disabled={working}
+                aria-describedby={hint ? "recommendation-hint" : undefined}>
+                {state?.reportId ? "다른 공고 추천받기" : "내 공고 추천받기"} <span aria-hidden="true">→</span>
+              </button>
+              {state?.reportId && <a href="#report">최근 추천 공고 보기</a>}
+            </div>
+            {hint && <small id="recommendation-hint">{hint}</small>}
+          </>
+        )}
       </div>
       <aside className="contents">
         <div className="contents-head">
@@ -82,7 +95,10 @@ function Workspace({ page }) {
   );
   const [state, setState] = useState(null),
     [body, setBody] = useState(null),
-    [run, setRun] = useState(null);
+    [requestedRun, setRequestedRun] = useState(null),
+    [loadAttempt, setLoadAttempt] = useState(0);
+  const run = requestedRun || state?.run?.runId;
+  const reportId = state?.reportId;
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
   const epoch = useRef(0),
@@ -90,12 +106,7 @@ function Workspace({ page }) {
   const refresh = useCallback(async () => {
     const token = ++epoch.current;
     const s = await api("recommendation-state");
-    const b = s.reportId ? await api("reports/" + s.reportId) : null;
-    if (epoch.current === token) {
-      setState(s);
-      setBody(b);
-      setRun(s.run?.runId || null);
-    }
+    if (epoch.current === token) setState(s);
     return s;
   }, [api]);
   useEffect(() => {
@@ -103,7 +114,18 @@ function Workspace({ page }) {
     return () => {
       epoch.current++;
     };
-  }, [refresh, user, page]);
+  }, [refresh, user, page, loadAttempt]);
+  useEffect(() => {
+    if (page !== "report" || !reportId) {
+      setBody(null);
+      return;
+    }
+    let active = true;
+    api("reports/" + reportId)
+      .then((b) => { if (active) setBody(b); })
+      .catch((e) => { if (active) setMessage(e.message); });
+    return () => { active = false; };
+  }, [api, page, reportId, loadAttempt]);
   useEffect(() => {
     if (!run) return;
     let active = true,
@@ -118,6 +140,7 @@ function Workspace({ page }) {
         }
         setMessage(v.message || "");
         await refresh();
+        if (active) setRequestedRun(null);
       } catch (e) {
         if (active) {
           setMessage(e.message);
@@ -133,18 +156,18 @@ function Workspace({ page }) {
   }, [api, run, refresh]);
   useEffect(() => {
     if (
-      page !== "home" ||
+      page !== "report" ||
       !body ||
+      body.id !== reportId ||
       !Object.values(body.sections).some((s) => s.status === "loading")
     )
       return;
     let active = true;
-    const generation = epoch.current;
     const timer = setTimeout(
       () =>
         api("reports/" + body.id)
           .then((v) => {
-            if (active && epoch.current === generation) setBody(v);
+            if (active) setBody(v);
           })
           .catch((e) => {
             if (active) setMessage(e.message);
@@ -155,7 +178,7 @@ function Workspace({ page }) {
       active = false;
       clearTimeout(timer);
     };
-  }, [body, api, page]);
+  }, [body, api, page, reportId]);
   async function act(fn) {
     if (lock.current) return;
     lock.current = true;
@@ -179,34 +202,45 @@ function Workspace({ page }) {
       return;
     }
     return act(async () => {
+      const startedAt = location.hash;
       let current = await api("recommendation-state");
-      if (current.run || (current.reportId && current.reportId !== body?.id)) {
+      if (location.hash !== startedAt) return;
+      const displayedId = page === "home" ? state?.reportId : body?.id;
+      if (current.run || (current.reportId && current.reportId !== displayedId)) {
+        if (page === "home") {
+          setState(current);
+          window.location.hash = "report";
+          return;
+        }
         await refresh();
         return;
       }
-      if (!current.hasDocument && (current.writtenRevision || current.hasResumePdf)) {
-        const source = current.writtenRevision ? "written" : "pdf";
+      if (!current.hasDocument && (current.writtenRevision || current.hasResumePdf || current.portfolioRevision)) {
+        const source = current.writtenRevision ? "written" : current.hasResumePdf ? "pdf" : "portfolio";
+        const revision = source === "portfolio" ? current.portfolioRevision : current.writtenRevision;
         try {
-          const selected = await selectResume(api, current, source, current.writtenRevision, { fromHome: true });
+          const selected = await selectMaterial(api, current, source, revision, { fromHome: true });
           if (!selected) return;
         } catch (e) {
-          if (e.code === "NO_EXPERIENCE") window.location.hash = "resume";
+          if (e.code === "NO_EXPERIENCE" && location.hash === startedAt) window.location.hash = "resume";
           throw e;
         }
         current = await api("recommendation-state");
         setState(current);
       }
+      if (location.hash !== startedAt) return;
       if (!current.hasDocument || !current.consent) {
         window.location.hash = "profile";
         return;
       }
+      window.location.hash = "report";
       const res = await api(
         "recommendation-runs",
         "POST",
         { mode: current.reportId ? "next" : "first", expectedVersion: current.version },
         crypto.randomUUID(),
       );
-      if (res.runId) setRun(res.runId);
+      if (res.runId) setRequestedRun(res.runId);
       else await refresh();
     });
   }
@@ -242,7 +276,7 @@ function Workspace({ page }) {
         <Profile state={state} refresh={refresh} />
       ) : user && page === "saved" ? (
         <Saved api={api} />
-      ) : body ? (
+      ) : user && page === "report" && body && body.id === state?.reportId ? (
         <main className="page">
           <JobReport
             key={body.id}
@@ -251,6 +285,14 @@ function Workspace({ page }) {
             onUpdate={setBody}
             actions={actions}
           />
+        </main>
+      ) : user && page === "report" ? (
+        <main className="page">
+          <h1>추천 공고</h1>
+          {working ? <p role="status">추천 공고를 찾는 중…</p>
+            : (!state || state.reportId) && !message ? <p role="status">공고를 불러오는 중…</p>
+            : (!state || state.reportId) ? <button onClick={() => { setMessage(""); setLoadAttempt(n => n + 1); }}>다시 불러오기</button>
+            : <button className="primary" onClick={next}>내 공고 추천받기</button>}
         </main>
       ) : (
         <Cover user={user} state={state} onStart={next} working={working} finding={!!run} />
@@ -287,7 +329,7 @@ function Workspace({ page }) {
 function App() {
   const account = useAccount();
   const current = () =>
-    ["profile", "saved", "resume"].includes(location.hash.slice(1))
+    ["profile", "saved", "resume", "report"].includes(location.hash.slice(1))
       ? location.hash.slice(1)
       : "home";
   const [page, setPage] = useState(current);
@@ -305,7 +347,7 @@ function App() {
   }, []);
   return (
     <>
-      <header className="top">
+      <header className="top" id="home">
         <div className="top-inner">
           <a className="brand" href="#home">
             <span aria-hidden="true">≋</span> 일자리 리포트

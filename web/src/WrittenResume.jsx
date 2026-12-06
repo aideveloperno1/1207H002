@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { accountApi } from "./Account.jsx";
-import { selectResume } from "./resumeSelection.js";
+import MaterialUse from "./MaterialUse.jsx";
+import { selectMaterial } from "./resumeSelection.js";
 import "./resume.css";
 
 const basicFields = [
@@ -265,11 +266,9 @@ export default function WrittenResume({ user, consent, provider, providerLabel, 
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
-  async function useForRecommendation() {
-    if (dirty) throw new Error("변경 내용을 먼저 저장해 주세요.");
-    const enable = source !== "written" || !consent;
+  async function useForRecommendation(enable) {
     if (enable) {
-      const selected = await selectResume(api, { consent, provider, providerLabel }, "written",
+      const selected = await selectMaterial(api, { consent, provider, providerLabel }, "written",
         { id: draft.id, version: draft.version });
       if (!selected) return;
     } else {
@@ -298,6 +297,10 @@ export default function WrittenResume({ user, consent, provider, providerLabel, 
         i < 4 || extra.includes(s.key) || draft.body.sections[s.key]?.length,
     ) || [];
   const remaining = schema?.filter((s) => !active.includes(s)) || [];
+  function useCheckbox(footer = false) {
+    return <MaterialUse name="직접 작성한 이력서" disabled={busy || !provider || !saved || dirty}
+      checked={source === "written" && consent} onChange={enabled => act(() => useForRecommendation(enabled), footer)} />;
+  }
   const feedback = (
     <>
       {error && <p role="alert">{error}</p>}
@@ -333,13 +336,10 @@ export default function WrittenResume({ user, consent, provider, providerLabel, 
                   <button disabled={busy} onClick={() => act(preview)}>
                     미리보기
                   </button>
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() => act(save)}
-                  >
-                    저장
-                  </button>
+                  <div className="material-actions">
+                    <button className="primary" disabled={busy} onClick={() => act(save)}>저장</button>
+                    {useCheckbox()}
+                  </div>
                 </>
               ) : (
                 <>
@@ -528,11 +528,6 @@ export default function WrittenResume({ user, consent, provider, providerLabel, 
             </div>
             {saved && (
               <div className="resume-bottom">
-                <button disabled={!provider} onClick={() => act(useForRecommendation, true)}>
-                    {source === "written" && consent
-                    ? "작성본 추천 사용 해제"
-                    : "이 이력서를 추천에 사용"}
-                </button>
                 <button className="link" onClick={() => act(remove)}>
                   작성본 삭제
                 </button>
@@ -540,9 +535,12 @@ export default function WrittenResume({ user, consent, provider, providerLabel, 
             )}
             <div className="resume-save-footer">
               <div>{footerFeedback && feedback}</div>
-              <button type="button" className="primary" disabled={busy} onClick={() => act(save, true)}>
-                이력서 저장
-              </button>
+              <div className="material-actions">
+                <button type="button" className="primary" disabled={busy} onClick={() => act(save, true)}>
+                  이력서 저장
+                </button>
+                {useCheckbox(true)}
+              </div>
             </div>
           </fieldset>
         )

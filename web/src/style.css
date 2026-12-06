@@ -215,6 +215,7 @@ ol {
 .hero-btn {
   padding: 0.8rem 1.2rem;
 }
+.cover-actions { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
 .hero-btn span {
   margin-left: 12px;
 }
@@ -369,6 +370,33 @@ ol {
   opacity: 0;
   width: 100%;
   cursor: pointer;
+}
+.material-actions,
+.file-status,
+.material-use {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.file-row > .material-actions {
+  flex: none;
+}
+.file-status { display: flex; }
+.material-use {
+  gap: 0.4rem;
+  min-height: 44px;
+  margin: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  font-weight: 600;
+}
+.material-use input {
+  margin: 0;
+}
+.material-use:has(input:disabled) { color: var(--muted); cursor: default; }
+.upload:focus-within { outline: 3px solid #bc7832; outline-offset: 3px; }
+@media (max-width: 600px) {
+  .file-row > div:first-child { flex: 1 0 100%; }
 }
 .check {
   display: flex;

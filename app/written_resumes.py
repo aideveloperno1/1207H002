@@ -5,7 +5,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Response
 from pydantic import Field
 
-from . import accounts, model_consent, resume_sources, storage
+from . import accounts, resume_sources, storage
 from .errors import ApiError
 from .resume_layout import SECTIONS, normalize, presentation
 from .schedule import Input
@@ -122,12 +122,7 @@ def choose(data: Selection, user=Depends(accounts.owner)):
         db.execute("BEGIN IMMEDIATE")
         storage.ensure(db, uid)
         if data.source != "none":
-            if data.consent:
-                model_consent.update(db, uid, True, data.provider)
-            if not model_consent.allowed(db, uid):
-                raise ApiError(
-                    422, "CONSENT", "추천에 개인정보를 사용하는 데 동의해 주세요."
-                )
+            resume_sources.allow_material(db, uid, data.source, data.consent, data.provider)
         if data.source == "written":
             row = read(db, uid)
             check(row, data.id, data.version)

@@ -53,6 +53,9 @@ async def state(user=Depends(accounts.owner)):
         pdf = db.execute(
             "SELECT 1 FROM experience_documents WHERE uid=? AND kind='resume' AND status='active'", (uid,)
         ).fetchone()
+        portfolio = db.execute(
+            "SELECT id,version FROM experience_documents WHERE uid=? AND kind='portfolio' AND status IN ('active','paused')", (uid,)
+        ).fetchone()
         return {
             "cycle": c["cycle"],
             "version": c["version"],
@@ -66,6 +69,7 @@ async def state(user=Depends(accounts.owner)):
             "writtenUpdated": written["updated_at"] if written else None,
             "writtenRevision": {"id": written["id"], "version": written["version"]} if written else None,
             "hasResumePdf": bool(pdf),
+            "portfolioRevision": dict(portfolio) if portfolio else None,
             "originPoint": storage.load(pref["point"]) if pref["point"] else None,
         }
 

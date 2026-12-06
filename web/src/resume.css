@@ -180,9 +180,6 @@
   margin: 0.55em 0;
 }
 @media (max-width: 600px) {
-  .resume-save-footer button.primary {
-    width: 100%;
-  }
   .resume-grid {
     grid-template-columns: minmax(0, 1fr);
   }

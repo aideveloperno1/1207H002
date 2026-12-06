@@ -36,6 +36,24 @@ def select_source(db, uid, value):
     )
 
 
+def allow_material(db, uid, kind, consent, provider):
+    already_allowed = model_consent.allowed(db, uid)
+    if not consent:
+        if not already_allowed:
+            raise ApiError(422, "CONSENT", "추천에 개인정보를 사용하는 데 동의해 주세요.")
+        return
+    model_consent.update(db, uid, True, provider)
+    if not already_allowed:
+        # Permission for this material must not also activate other stored documents.
+        if kind == "portfolio":
+            select_source(db, uid, "none")
+        else:
+            db.execute(
+                "UPDATE experience_documents SET status='paused',version=version+1 WHERE uid=? AND kind='portfolio' AND status='active'",
+                (uid,),
+            )
+
+
 def clear(db, uid):
     old = db.execute(
         "SELECT id FROM experience_documents WHERE uid=? AND kind='written_resume'",
