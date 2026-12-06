@@ -110,8 +110,12 @@ function Workspace({ page }) {
     lock = useRef(false);
   const refresh = useCallback(async () => {
     const token = ++epoch.current;
-    const s = await api("recommendation-state");
-    if (epoch.current === token) setState(s);
+    const { report, ...s } = await api(location.hash === "#report"
+      ? "recommendation-state?include_report=true" : "recommendation-state");
+    if (epoch.current === token) {
+      setState(s);
+      if (report) setBody(report);
+    }
     return s;
   }, [api]);
   useEffect(() => {
@@ -126,18 +130,19 @@ function Workspace({ page }) {
       return;
     }
     let active = true;
+    if (body?.id === reportId) return;
     api("reports/" + reportId + "?load_sections=false")
       .then((b) => { if (active) setBody(b); })
       .catch((e) => { if (active) setMessage(e.message); });
     return () => { active = false; };
-  }, [api, page, reportId, loadAttempt]);
+  }, [api, page, reportId, loadAttempt, body?.id]);
   useEffect(() => {
     if (!run || starting) return;
     let active = true,
       timer;
     async function poll() {
       try {
-        const v = await api("recommendation-runs/" + run);
+        const v = request?.outcome || await api("recommendation-runs/" + run);
         if (!active) return;
         if (v.status === "running") {
           timer = setTimeout(poll, 1100);
@@ -153,7 +158,7 @@ function Workspace({ page }) {
           const resumed = await api("recommendation-runs", "POST", {
             mode: request.fromReport ? "next" : "first", expectedVersion: v.nextVersion,
           }, "continue-" + run);
-          if (active) setRequest({ ...request, runId: resumed.runId, remaining: request.remaining - 1 });
+          if (active) setRequest({ ...request, runId: resumed.runId, outcome: resumed.outcome, remaining: request.remaining - 1 });
           return;
         }
         setHasMore(more);
@@ -173,7 +178,7 @@ function Workspace({ page }) {
         }
       }
     }
-    timer = setTimeout(poll, 350);
+    timer = setTimeout(poll, request?.outcome ? 0 : 350);
     return () => {
       active = false;
       clearTimeout(timer);
@@ -228,7 +233,8 @@ function Workspace({ page }) {
     }
     return act(async () => {
       const startedAt = location.hash;
-      let current = await api("recommendation-state");
+      // The server checks cycle version, consent and documents on every start.
+      let current = state?.hasDocument && state.consent && !state.run ? state : await api("recommendation-state");
       if (location.hash !== startedAt) return;
       const displayedId = page === "home" ? state?.reportId : body?.id;
       if (current.run || (current.reportId && current.reportId !== displayedId)) {
@@ -269,7 +275,7 @@ function Workspace({ page }) {
           { mode: current.reportId ? "next" : "first", expectedVersion: current.version },
           crypto.randomUUID(),
         );
-        if (res.runId) setRequest({ runId: res.runId, fromReport: current.reportId, remaining: MAX_AUTO_CONTINUATIONS, until });
+        if (res.runId) setRequest({ runId: res.runId, outcome: res.outcome, fromReport: current.reportId, remaining: MAX_AUTO_CONTINUATIONS, until });
         else await refresh();
       } finally {
         setStarting(false);

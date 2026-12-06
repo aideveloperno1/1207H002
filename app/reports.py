@@ -133,6 +133,8 @@ async def resume(uid, body):
         pending.append(tasks[key])
     if pending and os.getenv("VERCEL") == "1":
         await asyncio.gather(*pending)
+        return True
+    return False
 
 
 def view(db, uid, body):
@@ -150,8 +152,10 @@ async def read(rid: str, user=Depends(accounts.owner), load_sections: bool = Tru
     with accounts.database() as db:
         body = storage.load(storage.record(db, user["id"], rid)["body"])
         result = view(db, user["id"], body)
-    if load_sections:
-        await resume(user["id"], body)
+    if load_sections and await resume(user["id"], body):
+        with accounts.database() as db:
+            latest = storage.load(storage.record(db, user["id"], rid)["body"])
+            return view(db, user["id"], latest)
     return result
 
 
