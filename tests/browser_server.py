@@ -51,6 +51,15 @@ async def select(uid, prefs, seen, scan):
 
 
 async def local_section(body, name):
+    if name == "stays":
+        items = [
+            {"id": "h1", "name": "가까운 호텔", "stayType": "호텔", "distance": 100},
+            {"id": "g1", "name": "거리 게스트하우스", "stayType": "게스트하우스·호스텔", "distance": 200},
+            {"id": "h2", "name": "공원 호텔", "stayType": "호텔", "distance": 300},
+        ]
+        for item in items:
+            item.update(lat=37.5, lng=126.9, searchUrl="https://example.org/" + item["id"])
+        return {"status": "ready", "data": {"items": items}}
     if name == "meals":
         return {
             "status": "ready",

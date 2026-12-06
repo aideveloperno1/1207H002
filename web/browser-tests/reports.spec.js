@@ -44,6 +44,15 @@ test("프로필 등록부터 추천, 저장, 재조회, 비교, 초기화까지"
   await recommend.click();
   await expect(page.getByRole("heading", { name: "A 채용" })).toBeVisible();
   await expect(page.getByText("백반 · 6,000원")).toBeVisible();
+  const types = page.getByRole("group", { name: "숙박업소 유형" });
+  const hotels = types.getByRole("button", { name: "호텔 2곳", exact: true });
+  await expect(hotels).toHaveAttribute("aria-pressed", "true");
+  const stayNames = page.locator("section").filter({ has: types }).locator(".result-row b");
+  await expect(stayNames).toHaveText(["가까운 호텔", "공원 호텔"]);
+  await types.getByRole("button", { name: "게스트하우스·호스텔 1곳" }).click();
+  await expect(stayNames).toHaveText(["거리 게스트하우스"]);
+  await hotels.click();
+  await expect(stayNames).toHaveText(["가까운 호텔", "공원 호텔"]);
   await expect(page).toHaveURL(/#report$/);
   const brand = page.getByRole("link", { name: "일자리 리포트", exact: true });
   const recent = page.getByRole("link", { name: "최근 추천 공고 보기" });
