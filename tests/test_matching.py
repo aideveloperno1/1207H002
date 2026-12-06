@@ -99,8 +99,10 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
 
     async def model(payload, *args, **kwargs):
         payloads.append(payload)
-        best = min(payload["jobs"], key=lambda j: j["minutes"])
-        return matching.Pick(option=best["option"], excerpt=1, duty=0)
+        return matching.RankedPicks(picks=[
+            matching.Pick(option=job["option"], excerpt=1, duty=0)
+            for job in sorted(payload["jobs"], key=lambda j: j["minutes"])
+        ])
 
     monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "fixture")
@@ -121,6 +123,10 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
         # D failed a mandatory licence check. The other qualified job and
         # the job with a changeable calendar conflict remain available.
         assert set(scan["pool"]) == set("ABC") - {closest}
+        queued, = scan["prepared"]
+        assert queued["report"]["posting"] == (set("BC") - {closest}).pop()
+        assert queued["chunk"] == "chunk2" and "intro" not in queued["report"]
+        assert "initialTransit" not in queued["report"] and "private origin" not in str(queued)
         jobs = payloads[-1]["jobs"]
         assert len(jobs) == 2 and "private origin" not in str(payloads[-1])
         assert "2026-12-09" not in str(payloads[-1])
@@ -132,7 +138,7 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
 def test_invalid_model_output_is_never_published(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "fixture")
-    call = AsyncMock(return_value=matching.Pick(option=42, excerpt=0, duty=0))
+    call = AsyncMock(return_value=matching.RankedPicks(picks=[matching.Pick(option=42, excerpt=0, duty=0)]))
     monkeypatch.setattr(matching.agent, "generate", call)
     try:
         asyncio.run(
@@ -140,7 +146,7 @@ def test_invalid_model_output_is_never_published(monkeypatch):
                 [
                     {
                         "role": {"label": "SQL", "requirements": []},
-                        "item": {"title": "SQL 분석가"},
+                        "item": {"id": "test", "title": "SQL 분석가"},
                         "duties": ["분석"],
                         "minutes": None,
                         "schedule": "미확인",
@@ -207,7 +213,7 @@ def test_same_batch_reuses_ranking_without_skipping_remaining_roles(monkeypatch)
 
     async def reject(options, docs, **kwargs):
         batches.append([c["role"]["id"] for c in options])
-        return None
+        return []
 
     monkeypatch.setattr(matching, "excerpts", lambda uid: rows)
     monkeypatch.setattr(matching.job_catalog, "page", lambda *args, **kwargs: (keys, None, False))

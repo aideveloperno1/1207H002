@@ -150,78 +150,120 @@ async def find_report(uid, prefs, seen, scan):
     return choice, scan
 
 
+def finish(db, uid, rid, c, prefs, scan, choice, stamp):
+    if choice:
+        report_id = uuid4().hex
+        choice.update(
+            id=report_id,
+            createdAt=storage.now(),
+            originPoint=prefs["point"],
+            originVersion=prefs["originVersion"],
+        )
+        reports.setup(choice)
+        db.execute(
+            "INSERT INTO reports VALUES(?,?,?,?,?)",
+            (
+                report_id,
+                uid,
+                c["cycle"],
+                choice["posting"],
+                storage.dump(choice),
+            ),
+        )
+        db.execute(
+            "UPDATE cycles SET current_id=? WHERE uid=?", (report_id, uid)
+        )
+        result = {"reportId": report_id}
+        status = "done"
+    else:
+        status = "continue" if scan["pool"] or scan["more"] else "exhausted"
+        result = {
+            "message": "다음 후보를 이어서 확인할 수 있습니다."
+            if status == "continue"
+            else "현재 추천할 공고를 모두 확인했어요."
+        }
+        if status == "continue":
+            result["nextVersion"] = c["version"] + 1
+    scan["profileStamp"] = stamp
+    db.execute(
+        "UPDATE cycles SET version=version+1,scan=? WHERE uid=?",
+        (storage.dump(scan), uid),
+    )
+    db.execute(
+        "UPDATE runs SET state=?,result=? WHERE id=?",
+        (status, storage.dump(result), rid),
+    )
+    return {"status": status, **result}
+
+
+def consume_prepared(db, uid, rid, cycle, prefs, scan, seen, stamp):
+    queue = scan.get("prepared", [])
+    while queue:
+        entry = queue.pop(0)
+        report = entry["report"]
+        if report["posting"] in seen or not job_catalog.confirm(report, db):
+            continue
+        row = db.execute(
+            f"""SELECT c.text FROM experience_chunks c JOIN experience_documents d ON d.id=c.document
+                WHERE d.uid=? AND d.id=? AND c.id=? AND c.enabled=1 AND c.kind!='team' AND {resume_sources.ELIGIBLE}""",
+            (uid, report["documentId"], entry["chunk"]),
+        ).fetchone()
+        if row is None:
+            continue
+        report["intro"] = matching.introduction(row[0], entry["fact"])
+        scan["pool"] = [key for key in scan["pool"] if key != report["posting"]]
+        return finish(db, uid, rid, cycle, prefs, scan, report, stamp)
+    return None
+
+
+def timed_stages(scan):
+    return [stage for entry in scan.get("prepared", []) for stage in entry["report"]["stages"]
+            if stage.get("start") and stage.get("end")]
+
+
+def current_run(db, uid, rid):
+    db.execute("BEGIN IMMEDIATE")
+    cycle = state_row(db, uid)
+    run = db.execute("SELECT * FROM runs WHERE id=? AND uid=?", (rid, uid)).fetchone()
+    if not run or run["state"] != "running":
+        return cycle, None
+    if (cycle["cycle"] != run["cycle"] or cycle["version"] != run["version"]
+            or storage.stamp(db, uid) != run["stamp"]):
+        raise ApiError(409, "CHANGED", "추천 중 내 정보가 바뀌었습니다. 다시 시도해 주세요.")
+    return cycle, run
+
+
 async def generate(uid, rid, prefs, seen, scan):
     try:
+        if scan.get("prepared"):
+            # Only queued postings with dated stages and a connected calendar get here.
+            spans = await matching.calendar_for(timed_stages(scan), True, uid)
+            if spans is not None and all(
+                matching.schedule(entry["report"]["stages"], spans) == entry["report"]["schedule"]
+                for entry in scan["prepared"]
+            ):
+                with accounts.database() as db:
+                    cycle, run = current_run(db, uid, rid)
+                    if not run:
+                        return
+                    with matching.measure(prefs.setdefault("timings", {}), "prepared"):
+                        outcome = consume_prepared(db, uid, rid, cycle, prefs, scan, seen, run["stamp"])
+                    if outcome:
+                        return outcome
+            scan.pop("prepared", None)
         choice, scan = await asyncio.wait_for(
             find_report(uid, prefs, seen, scan), timeout=190
         )
         with accounts.database() as db:
-            db.execute("BEGIN IMMEDIATE")
-            c = state_row(db, uid)
-            run = db.execute(
-                "SELECT * FROM runs WHERE uid=? AND id=?", (uid, rid)
-            ).fetchone()
-            if not run or run["state"] != "running":
+            c, run = current_run(db, uid, rid)
+            if not run:
                 return
-            if (
-                run["cycle"] != c["cycle"]
-                or run["version"] != c["version"]
-                or storage.stamp(db, uid) != run["stamp"]
-            ):
-                raise ApiError(
-                    409,
-                    "CHANGED",
-                    "추천 중 내 정보가 바뀌었습니다. 다시 시도해 주세요.",
-                )
-            if choice:
-                if not job_catalog.confirm(choice, db):
-                    raise ApiError(
-                        409, "CLOSED", "조회 중 공고 내용이나 접수 상태가 바뀌었습니다. 다시 시도해 주세요."
-                    )
-                report_id = uuid4().hex
-                choice.update(
-                    id=report_id,
-                    createdAt=storage.now(),
-                    originPoint=prefs["point"],
-                    originVersion=prefs["originVersion"],
-                )
-                reports.setup(choice)
-                db.execute(
-                    "INSERT INTO reports VALUES(?,?,?,?,?)",
-                    (
-                        report_id,
-                        uid,
-                        c["cycle"],
-                        choice["posting"],
-                        storage.dump(choice),
-                    ),
-                )
-                db.execute(
-                    "UPDATE cycles SET current_id=? WHERE uid=?", (report_id, uid)
-                )
-                result = {"reportId": report_id}
-                status = "done"
-            else:
-                status = "continue" if scan["pool"] or scan["more"] else "exhausted"
-                result = {
-                    "message": "다음 후보를 이어서 확인할 수 있습니다."
-                    if status == "continue"
-                    else "현재 추천할 공고를 모두 확인했어요."
-                }
-                if status == "continue":
-                    result["nextVersion"] = c["version"] + 1
-            scan["profileStamp"] = run["stamp"]
-            db.execute(
-                "UPDATE cycles SET version=version+1,scan=? WHERE uid=?",
-                (storage.dump(scan), uid),
-            )
-            db.execute(
-                "UPDATE runs SET state=?,result=? WHERE id=?",
-                (status, storage.dump(result), rid),
-            )
+            if choice and not job_catalog.confirm(choice, db):
+                raise ApiError(409, "CLOSED", "조회 중 공고 내용이나 접수 상태가 바뀌었습니다. 다시 시도해 주세요.")
+            outcome = finish(db, uid, rid, c, prefs, scan, choice, run["stamp"])
         if choice and os.getenv("VERCEL") != "1":
             await reports.resume(uid, choice)
-        return {"status": status, **result}
+        return outcome
     except Exception as exc:
         log.info("Run unavailable %s %s", rid, type(exc).__name__)
         result = {
@@ -293,6 +335,15 @@ async def start(
             "originVersion": pref["origin_version"],
             "point": storage.load(pref["point"]) if pref["point"] else None,
         }
+        if scan.get("day") != matching.today().isoformat():
+            scan.pop("prepared", None)
+        if scan.get("prepared") and not (prefs["connected"] and timed_stages(scan)):
+            timings = {}
+            with matching.measure(timings, "prepared"):
+                outcome = consume_prepared(db, uid, rid, c, prefs, scan, seen, stamp)
+            if outcome:
+                response.headers["Server-Timing"] = f"prepared;dur={timings['prepared']:.1f}"
+                return {**result, "outcome": outcome}
     if os.getenv("VERCEL") == "1":
         prefs["timings"] = {}
         outcome = await generate(uid, rid, prefs, seen, scan)
