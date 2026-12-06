@@ -122,6 +122,7 @@ function Workspace({ page }) {
         reserveRequest.current = promise;
         const result = await promise;
         if (reserveRequest.current === promise) reserveRequest.current = null;
+        if (result?.status === "continue") continue;
         if (result?.status !== "busy") return;
         await new Promise(resolve => setTimeout(resolve, 1800));
       }

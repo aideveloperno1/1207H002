@@ -13,11 +13,16 @@ def test_full_account_flow(tmp_path, monkeypatch):
     entered, released = asyncio.Event(), asyncio.Event()
 
     reserve_entered, reserve_release = asyncio.Event(), asyncio.Event()
+    scanned_empty_batches = []
     model_batches = []
     monkeypatch.setattr(reports.posting_summary, "generate", AsyncMock(return_value={"status": "ready", "duties": ["개발"]}))
 
 
     async def provider(uid, prefs, seen, scan):
+        if prefs.get("reserve") and len(scanned_empty_batches) < 3:
+            assert scan.get("cursor", 0) == len(scanned_empty_batches)
+            scanned_empty_batches.append(1)
+            return None, {**scan, "cursor": len(scanned_empty_batches), "more": True}
         model_batches.append(set(seen))
         entered.set()
         await released.wait()
@@ -169,6 +174,7 @@ def test_full_account_flow(tmp_path, monkeypatch):
                     "expectedVersion": current["version"], "reportId": current["reportId"],
                 })
 
+            assert (await prepare()).json() == {"status": "continue", "count": 0}
             worker = asyncio.create_task(prepare())
             await asyncio.wait_for(reserve_entered.wait(), 5)
             visible = await state()

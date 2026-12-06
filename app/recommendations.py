@@ -331,13 +331,15 @@ async def reserve(data: Reserve, user=Depends(accounts.owner)):
         queue = scan.get("prepared", [])
         ready = [entry for entry in queue if "sections" in entry["report"]]
         legacy = [entry for entry in queue if "sections" not in entry["report"]]
-        if len(ready) >= 2 or (scan.get("reservedFor") == data.reportId and not legacy):
+        finished_here = scan.get("reservedFor") == data.reportId and scan.get("reservePassReport") == data.reportId
+        if len(ready) >= 2 or (finished_here and not legacy):
             return {"status": "ready", "count": len(ready)}
         if scan.get("reserveLease", {}).get("until", 0) > time.time() or db.execute(
             "SELECT 1 FROM runs WHERE uid=? AND state='running' AND until_time>=?", (uid, time.time())
         ).fetchone():
             return {"status": "busy"}
         cycle = c["cycle"]
+        scan.pop("reservedFor", None)
         scan["prepared"] = ready
         scan["reserveLease"] = {"token": token, "until": time.time() + 165}
         db.execute("UPDATE cycles SET scan=? WHERE uid=?", (storage.dump(scan), uid))
@@ -346,21 +348,19 @@ async def reserve(data: Reserve, user=Depends(accounts.owner)):
         prefs["reserve"] = True
     additions = list(legacy)
     seen.update(entry["report"]["posting"] for entry in queue)
-    deadline = time.monotonic() + 55
     updated = scan.copy()
     updated.pop("prepared", None)
     try:
-        while len(ready) + len(additions) < 2:
-            prefs["vacancies"] = 2 - len(ready) - len(additions)
+        # Hydrate each successful batch immediately. A second selection must
+        # not delay a report already selected for the first empty slot.
+        if not additions:
+            prefs["vacancies"] = 2 - len(ready)
             choice, updated = await asyncio.wait_for(
-                find_report(uid, prefs, seen, updated), timeout=max(0, deadline - time.monotonic())
+                find_report(uid, prefs, seen, updated), timeout=55
             )
             batch = updated.pop("prepared", [])
-            fresh = [e for e in batch if e["report"]["posting"] not in seen][:prefs["vacancies"]]
-            if not choice or not fresh:
-                break
-            additions.extend(fresh)
-            seen.update(e["report"]["posting"] for e in fresh)
+            if choice:
+                additions.extend(e for e in batch[:prefs["vacancies"]] if e["report"]["posting"] not in seen)
     except Exception as exc:
         log.info("Reserve selection unavailable: %s", type(exc).__name__)
         updated = None
@@ -408,11 +408,20 @@ def store_reserve(uid, cycle, token, stamp, day, report_id, additions, updated, 
         final["prepared"] = merged
         final["pool"] = [key for key in final.get("pool", []) if key not in shown]
         final["profileStamp"] = stamp
+        status = "ready" if updated is not None or merged else "unavailable"
         if finished:
             final.pop("reserveLease", None)
-            final["reservedFor"] = report_id
+            passes = previous.get("reservePasses", 0) if previous.get("reservePassReport") == report_id else 0
+            final.update(reservePassReport=report_id, reservePasses=passes + 1)
+            # A batch with no match can still advance the catalog cursor.
+            # Bound speculative work across retries and across browser tabs.
+            if (c["current_id"] == report_id and updated is not None and len(merged) < 2
+                    and (final["pool"] or final.get("more")) and passes + 1 < 6):
+                status = "continue"
+            else:
+                final["reservedFor"] = report_id
         db.execute("UPDATE cycles SET scan=? WHERE uid=?", (storage.dump(final), uid))
-        return {"status": "ready" if updated is not None or merged else "unavailable", "count": len(merged)}
+        return {"status": status, "count": len(merged)}
 
 
 
