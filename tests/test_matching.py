@@ -292,3 +292,34 @@ def test_disability_only_and_over_experienced_postings_never_reach_the_model(mon
     assert shown["jobs"][0]["min_years"] == 3 and shown["candidate_years"] == 3
     # The rejected postings leave the pool instead of being offered again later.
     assert not {"M", "S", "D"} & set(scan["pool"])
+
+
+def _decide_with(monkeypatch, picks):
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    call = AsyncMock(return_value=matching.RankedPicks(picks=picks))
+    monkeypatch.setattr(matching.agent, "generate", call)
+    option = {
+        "role": {"label": "SQL", "requirements": []},
+        "item": {"id": "test", "title": "SQL 분석가"},
+        "duties": ["분석"],
+        "minutes": None,
+        "schedule": "미확인",
+    }
+    docs = [{"text": "I analyzed SQL data.", "kind": "personal"}]
+    return asyncio.run(matching.decide([option], docs)), call
+
+
+def test_no_suitable_posting_as_empty_list_or_minus_one_is_not_an_error(monkeypatch):
+    choices, call = _decide_with(monkeypatch, [])
+    assert choices == [] and call.await_count == 1
+    choices, call = _decide_with(monkeypatch, [matching.Pick(option=-1, excerpt=-1, duty=-1)])
+    assert choices == [] and call.await_count == 1  # no retry, no MODEL_OUTPUT error
+
+
+def test_a_real_pick_survives_next_to_a_minus_one_pick(monkeypatch):
+    choices, _ = _decide_with(
+        monkeypatch,
+        [matching.Pick(option=-1, excerpt=-1, duty=-1), matching.Pick(option=0, excerpt=0, duty=0)],
+    )
+    assert len(choices) == 1 and choices[0][2] == 0

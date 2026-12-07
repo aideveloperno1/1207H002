@@ -255,7 +255,10 @@ async def decide(options, docs, *, uid=None, timings=None, limit=1, candidate_ye
             raise ApiError(503, "MODEL_UNAVAILABLE", msg) from None
         choices = []
         selected = set()
-        for pick in ranked.picks:
+        # Older replies said "no suitable posting" with option, excerpt and duty all -1.
+        # That still means "none", not an invalid reference that needs a retry.
+        picks = [p for p in ranked.picks if (p.option, p.excerpt, p.duty) != (-1, -1, -1)]
+        for pick in picks:
             if not (0 <= pick.option < len(options) and 0 <= pick.excerpt < len(docs)):
                 continue
             candidate = options[pick.option]
@@ -266,7 +269,7 @@ async def decide(options, docs, *, uid=None, timings=None, limit=1, candidate_ye
             choices.append((candidate, docs[pick.excerpt], pick.duty))
             if len(choices) == limit:
                 break
-        if choices or not ranked.picks:
+        if choices or not picks:
             return choices
         instruction += " 제공된 option, 해당 option의 duty, experiences의 excerpt 번호만 그대로 사용한다."
     raise ApiError(
