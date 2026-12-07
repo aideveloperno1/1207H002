@@ -20,6 +20,7 @@ from . import (
     kakao_map,
     llm,
     resume_sources,
+    recommendation_trace,
 )
 from .errors import ApiError
 from .experience_retrieval import MODEL, UNSUPPORTED, clean, encode, evidence, words
@@ -225,7 +226,8 @@ async def decide(options, docs, *, uid=None, timings=None, limit=1):
             with measure(timings, "consent"):
                 resume_sources.check_before_model(uid, docs)
         try:
-            with measure(timings, "llm"):
+            with measure(timings, "llm"), recommendation_trace.stage("Model selection") as trace:
+                trace.update(candidate_count=len(options), evidence_count=len(docs), provider=llm.provider())
                 ranked = await agent.generate(
                     payload, instruction, RankedPicks, timeout=55, max_output_tokens=1200
                 )
@@ -301,10 +303,11 @@ async def select(uid, prefs, seen, scan):
     terms = job_catalog.search_terms(rows)
     window = [key for key in scan.get("window", []) if key in pool]
     while not window and len(pool) < 12 and scan["more"] and page_budget > 0:
-        with measure(timings, "search"):
+        with measure(timings, "search"), recommendation_trace.stage("Catalog query") as trace:
             keys, cursor, more = await asyncio.to_thread(
                 job_catalog.page, terms, scan.get("cursor"), seen=seen
             )
+            trace["candidate_count"] = len(keys)
         pool.extend(key for key in keys if key not in seen and key not in pool)
         scan.update(cursor=cursor, more=more)
         page_budget -= 1
@@ -313,8 +316,12 @@ async def select(uid, prefs, seen, scan):
     with measure(timings, "search"):
         # A rejected shortlist can leave other roles from these same postings to check.
         if "rankedRoles" not in prefs or not id_set.issubset(prefs["rankedIds"]):
-            items = await asyncio.to_thread(job_catalog.details, ids)
-            prefs["rankedRoles"] = await asyncio.to_thread(rank, items, rows)
+            with recommendation_trace.stage("Catalog details") as trace:
+                items = await asyncio.to_thread(job_catalog.details, ids)
+                trace["posting_count"] = len(items)
+            with recommendation_trace.stage("Experience matching") as trace:
+                prefs["rankedRoles"] = await asyncio.to_thread(rank, items, rows)
+                trace["ranked_role_count"] = len(prefs["rankedRoles"])
             prefs["rankedIds"] = ids
         ranked = [entry for entry in prefs["rankedRoles"] if entry[1]["id"] in id_set]
     # Evaluate every role in the selected batch before declaring its postings unsuitable.
@@ -343,13 +350,15 @@ async def select(uid, prefs, seen, scan):
         )
     for c in options:
         c["schedule"] = schedule(c["stages"], spans)
-    viable = []
-    for candidate in options:
-        role = candidate["role"]
-        if not credentials.supported(role["requirements"], rows):
-            excluded.add(role["id"])
-        elif candidate["schedule"] != "필수 일정 겹침":
-            viable.append(candidate)
+    with recommendation_trace.stage("Condition filters") as trace:
+        viable = []
+        for candidate in options:
+            role = candidate["role"]
+            if not credentials.supported(role["requirements"], rows):
+                excluded.add(role["id"])
+            elif candidate["schedule"] != "필수 일정 겹침":
+                viable.append(candidate)
+        trace.update(candidate_count=len(options), remaining_count=len(viable))
     commute_candidates = viable[:3] if prefs["point"] else []
     with measure(timings, "geocode"):
         place_lists = await asyncio.gather(*(locations(c["item"], c["role"]) for c in commute_candidates))
