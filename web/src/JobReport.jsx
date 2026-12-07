@@ -154,7 +154,7 @@ export default function JobReport({
           <section key={name} className="report-section">
             <h2>{title}</h2>
             {s.status === "loading" && (
-              <p role="status">자료를 확인하고 있습니다…</p>
+              <p role="status" className="loading-line">자료를 확인하고 있습니다…</p>
             )}
             {s.message && <p>{s.message}</p>}
             {s.status === "unavailable" && !readonly && (
