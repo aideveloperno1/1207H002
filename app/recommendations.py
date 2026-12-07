@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Header, Response
 from pydantic import BaseModel, Field
 
-from . import accounts, job_catalog, llm, matching, model_consent, reports, storage, resume_sources
+from . import accounts, eligibility, job_catalog, llm, matching, model_consent, reports, storage, resume_sources
 from .errors import ApiError
 
 router = APIRouter(prefix="/api")
@@ -226,7 +226,9 @@ def consume_prepared(db, uid, rid, cycle, prefs, scan, seen, stamp):
     while queue:
         entry = queue.pop(0)
         report = entry["report"]
-        if report["posting"] in seen or not job_catalog.confirm(report, db):
+        if report["posting"] in seen or eligibility.title_blocked(report.get("title")):
+            continue  # a queue prepared before the rules existed may hold a disability-only posting
+        if not job_catalog.confirm(report, db):
             continue
         row = db.execute(
             f"""SELECT c.text FROM experience_chunks c JOIN experience_documents d ON d.id=c.document

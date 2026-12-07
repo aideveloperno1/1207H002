@@ -136,3 +136,40 @@ def test_without_a_stated_career_length_only_clearly_junior_postings_pass():
 
 def test_disability_only_postings_are_never_allowed():
     assert not e.allowed(*posting(title="[장애인] 개발자", experience="신입"), 10)
+
+
+def with_documents(documents):
+    item, role = posting()
+    role["documents"] = documents
+    return item, role
+
+
+@pytest.mark.parametrize(
+    "documents",
+    [
+        ["이력서, 자기소개서, 장애인증명서 사본"],
+        ["입사지원서, 복지카드 사본 1부"],
+        ["장애인등록증 사본, 주민등록등본"],
+    ],
+)
+def test_required_disability_proof_documents_mark_a_disability_only_posting(documents):
+    assert e.disability_only(*with_documents(documents))
+
+
+@pytest.mark.parametrize(
+    "documents",
+    [
+        ["이력서, 자기소개서"],
+        ["우대사항 해당자는 장애인증명서 제출"],
+        ["장애인 우대 시 증빙서류 제출 (장애인증명서)"],
+        ["해당하는 경우 장애인증명서 사본"],
+    ],
+)
+def test_optional_proof_documents_do_not_exclude(documents):
+    assert not e.disability_only(*with_documents(documents))
+
+
+def test_title_blocked_catches_a_queued_report_title():
+    assert e.title_blocked("장애인 사무보조원 모집")
+    assert not e.title_blocked("백엔드 개발자")
+    assert not e.title_blocked(None)

@@ -53,14 +53,30 @@ def _texts(item, role):
     yield from (facts.get("experience"), facts.get("education"))
 
 
+def title_blocked(value):
+    """True when a posting title alone says only applicants with a disability may apply."""
+    value = value or ""
+    if _TITLE_EXCLUSIVE.search(value) or _TEXT_EXCLUSIVE.search(value):
+        return True
+    return "우대" not in value and bool(_TITLE_ABOUT.search(value))
+
+
+# Required documents that prove a disability. Preferred-treatment wording ("해당자", "우대") and
+# "if applicable" phrasing mean the document is optional.
+_PROOF_DOCUMENT = re.compile(
+    r"장애인\s*(?:등록증|증명서|확인서|복지카드)|장애\s*(?:진단서|증명서|확인서)|복지카드\s*사본"
+)
+_OPTIONAL_DOCUMENT = re.compile(r"우대|가점|가산|해당|경우|희망|인정|시\s*제출|시에|해당자")
+
+
 def disability_only(item, role):
     """True when the posting is restricted to applicants with a disability."""
-    for value in (item.get("title"), role.get("label")):
-        value = value or ""
-        if _TITLE_EXCLUSIVE.search(value) or _TEXT_EXCLUSIVE.search(value):
-            return True
-        if "우대" not in value and _TITLE_ABOUT.search(value):
-            return True
+    if any(title_blocked(value) for value in (item.get("title"), role.get("label"))):
+        return True
+    for text in role.get("documents") or []:
+        for sentence in _SENTENCE.split(text or ""):
+            if _PROOF_DOCUMENT.search(sentence) and not _OPTIONAL_DOCUMENT.search(sentence):
+                return True
     for text in _texts(item, role):
         for sentence in _SENTENCE.split(text or ""):
             if "우대" in sentence:
