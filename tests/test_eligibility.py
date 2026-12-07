@@ -25,6 +25,9 @@ def posting(title="백엔드 개발자", experience="", duties=(), requirements=
         {"title": "백엔드 개발자 (장애인 전용)"},
         {"title": "경력 개발자 장애인 구분모집"},
         {"requirements": ["지원자격: 장애인복지법상 등록 장애인"]},
+        {"requirements": ["지원자격: 「장애인복지법」에 따라 등록한 장애인에 한함"]},
+        {"requirements": ["응시자격 : 장애인복지법상 등록 장애인에 한하여 응시 가능"]},
+        {"title": "행정 9급 장애인 구분모집"},
         {"requirements": ["장애인 등록자에 한함"]},
         {"duties": ["장애인 대상 채용입니다. 복지카드 소지자"]},
     ],
@@ -43,6 +46,10 @@ def test_disability_only_postings_are_detected(kwargs):
         {"requirements": ["비장애인과 동일한 기준으로 평가"]},
         {"conditions": ["장애인 의무고용 사업장"]},
         {"title": "백엔드 개발자", "duties": ["API 설계", "DB 설계"]},
+        # Public postings define the term for a bonus; that does not restrict who may apply.
+        {"title": "연구원 2차 공개채용", "duties": ["장애인 : 「장애인복지법」 제2조에 따라 등록한 장애인에 한함"]},
+        {"title": "연구원 채용", "duties": ["장애인 가점 : 장애인복지법에 따라 등록한 장애인에 한함"]},
+        {"title": "서울특별시장애인일자리센터 직원 채용 공고"},
     ],
 )
 def test_ordinary_postings_are_not_flagged(kwargs):

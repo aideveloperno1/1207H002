@@ -21,12 +21,18 @@ _TITLE_EXCLUSIVE = re.compile(
 )
 _TEXT_EXCLUSIVE = re.compile(
     rf"지원\s*자격\s*[:：]?\s*{_NOT_AFTER_NON}"
-    rf"|{_NOT_AFTER_NON}(?:\s*으로)?\s*(?:만\s*지원|에\s*한(?:함|하여|정)|한정|제한)"
+    rf"|{_NOT_AFTER_NON}(?:\s*으로)?\s*만\s*지원"
     rf"|{_NOT_AFTER_NON}\s*(?:복지법|등록증|복지카드|증명서)[^\n.]{{0,20}}(?:소지자|해당자|등록자|대상)"
     rf"|{_NOT_AFTER_NON}\s*등록\s*(?:자|대상)"
     rf"|{_NOT_AFTER_NON}\s*전용"
     rf"|{_NOT_AFTER_NON}\s*대상\s*(?:으로\s*)?(?:채용|모집|공고)"
 )
+# "…장애인에 한함" is also how public postings *define* the term for a preference or bonus
+# ("장애인: 「장애인복지법」에 따라 등록한 장애인에 한함"). Count it only when the same sentence is
+# about who may apply and does not read as a definition or bonus.
+_LIMITED = re.compile(rf"{_NOT_AFTER_NON}(?:\s*으로)?\s*(?:에\s*한(?:함|하여|정)|한정|제한)")
+_APPLY_CONTEXT = re.compile(r"지원|응시|채용|모집|자격")
+_DEFINITION = re.compile(r"^\W*장애인\s*[:：(]|가점|가산|인정|우대")
 _SENTENCE = re.compile(r"[.\n;]+")
 
 
@@ -49,6 +55,12 @@ def disability_only(item, role):
             if "우대" in sentence:
                 continue
             if _TEXT_EXCLUSIVE.search(sentence):
+                return True
+            if (
+                _LIMITED.search(sentence)
+                and _APPLY_CONTEXT.search(sentence)
+                and not _DEFINITION.search(sentence)
+            ):
                 return True
     return False
 
