@@ -226,7 +226,11 @@ def consume_prepared(db, uid, rid, cycle, prefs, scan, seen, stamp):
     while queue:
         entry = queue.pop(0)
         report = entry["report"]
-        if report["posting"] in seen or eligibility.title_blocked(report.get("title")):
+        if report["posting"] in seen or (
+            eligibility.title_blocked(report.get("title"))
+            or (eligibility.STRICT_DISABILITY_WORDING and eligibility.title_mentions(report.get("title")))
+            or (eligibility.STRICT_DISABILITY_WORDING and eligibility.title_mentions(report.get("company")))
+        ):
             continue  # a queue prepared before the rules existed may hold a disability-only posting
         if not job_catalog.confirm(report, db):
             continue

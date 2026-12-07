@@ -100,6 +100,28 @@ def disability_only(item, role):
     return False
 
 
+# Until real postings have been checked, any posting that mentions people with disabilities is not
+# offered, whatever the wording. Set to False to go back to the narrower disability_only() rules.
+# IT "장애 대응/복구" and the like never match: the word must name a person or a status.
+STRICT_DISABILITY_WORDING = True
+_MENTION = re.compile(r"장애\s*(?:인|우|자|등급|유형|정도|등록|증명|복지|수당)|복지\s*카드|안마사")
+
+
+def mentions_disability(item, role):
+    """True when any field of the posting talks about people with disabilities."""
+    facts = item.get("postingFacts") or {}
+    values = [item.get("title"), item.get("company"), role.get("label"), facts.get("experience"),
+              facts.get("education"), facts.get("employmentType")]
+    for key in ("duties", "requirements", "preferred", "documents"):
+        values.extend(role.get(key) or [])
+    values.extend(item.get("conditions") or [])
+    return any(_MENTION.search(_plain(v)) for v in values if v)
+
+
+def title_mentions(value):
+    return bool(_MENTION.search(_plain(value)))
+
+
 def _floor(text):
     """Minimum years a free-text experience requirement allows, or None when it states none."""
     text = text or ""
@@ -181,4 +203,6 @@ def experience_ok(item, role, years):
 
 def allowed(item, role, years):
     """Whether the role may be offered to this applicant at all."""
+    if STRICT_DISABILITY_WORDING and mentions_disability(item, role):
+        return False
     return not disability_only(item, role) and experience_ok(item, role, years)

@@ -200,3 +200,43 @@ def test_spaced_html_and_alternate_wordings_are_detected(kwargs):
 )
 def test_ordinary_wording_with_similar_words_is_kept(kwargs):
     assert not e.disability_only(*posting(**kwargs))
+
+
+def mention(company="", **kw):
+    item, role = posting(**kw)
+    item["company"] = company
+    return item, role
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"title": "장애인복지관 사회복지사"},
+        {"requirements": ["장애인 우대"]},
+        {"duties": ["보훈 및 장애인 의무고용 사업장"]},
+        {"company": "㈜가나 장애인표준사업장"},
+        {"requirements": ["장 애 인 우대"]},
+        {"title": "안마사 모집"},
+    ],
+)
+def test_strict_mode_drops_any_posting_that_mentions_disability(kwargs):
+    assert e.mentions_disability(*mention(**kwargs))
+    assert not e.allowed(*mention(**kwargs), 5)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"title": "서비스 장애 대응 및 복구 담당 백엔드 개발자"},
+        {"duties": ["장애 발생 시 원인 분석과 장애 복구", "장애 모니터링 체계 구축"]},
+        {"title": "백엔드 개발자", "requirements": ["경력 3년 이상"]},
+    ],
+)
+def test_strict_mode_keeps_operational_incident_wording(kwargs):
+    assert not e.mentions_disability(*mention(**kwargs))
+    assert e.allowed(*mention(experience="경력 3년 이상", **{k: v for k, v in kwargs.items() if k != "requirements"}), 5)
+
+
+def test_strict_mode_can_be_switched_off(monkeypatch):
+    monkeypatch.setattr(e, "STRICT_DISABILITY_WORDING", False)
+    assert e.allowed(*mention(title="장애인복지관 사회복지사", experience="경력 3년 이상"), 5)
