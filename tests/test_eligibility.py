@@ -30,6 +30,14 @@ def posting(title="백엔드 개발자", experience="", duties=(), requirements=
         {"title": "행정 9급 장애인 구분모집"},
         {"requirements": ["장애인 등록자에 한함"]},
         {"duties": ["장애인 대상 채용입니다. 복지카드 소지자"]},
+        {"title": "장애인 사무보조원 모집"},
+        {"title": "중증장애인 생산직 채용"},
+        {"title": "장애인 정규직 채용"},
+        {"title": "장애인 개발자 채용"},
+        {"title": "장애인만 지원 가능한 사무직"},
+        {"requirements": ["모집대상: 장애인"]},
+        {"requirements": ["지원자격 : 학력무관, 장애인"]},
+        {"requirements": ["등록장애인에 한하여 지원 가능"]},
     ],
 )
 def test_disability_only_postings_are_detected(kwargs):
@@ -50,6 +58,11 @@ def test_disability_only_postings_are_detected(kwargs):
         {"title": "연구원 2차 공개채용", "duties": ["장애인 : 「장애인복지법」 제2조에 따라 등록한 장애인에 한함"]},
         {"title": "연구원 채용", "duties": ["장애인 가점 : 장애인복지법에 따라 등록한 장애인에 한함"]},
         {"title": "서울특별시장애인일자리센터 직원 채용 공고"},
+        {"title": "한국장애인고용공단 개발자"},
+        {"title": "장애인 지원사업 담당자"},
+        {"title": "중증장애인 우대 개발자"},
+        {"requirements": ["지원자격: 학력무관, 장애인 우대"]},
+        {"requirements": ["우대사항: 장애인"]},
     ],
 )
 def test_ordinary_postings_are_not_flagged(kwargs):

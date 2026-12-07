@@ -26,11 +26,20 @@ _TEXT_EXCLUSIVE = re.compile(
     rf"|{_NOT_AFTER_NON}\s*등록\s*(?:자|대상)"
     rf"|{_NOT_AFTER_NON}\s*전용"
     rf"|{_NOT_AFTER_NON}\s*대상\s*(?:으로\s*)?(?:채용|모집|공고)"
+    rf"|(?:모집|지원|응시|채용)\s*(?:대상|자격)\s*[:：]?\s*(?:[^\n.;]{{0,15}}[,·/]\s*)?{_NOT_AFTER_NON}"
 )
 # "…장애인에 한함" is also how public postings *define* the term for a preference or bonus
 # ("장애인: 「장애인복지법」에 따라 등록한 장애인에 한함"). Count it only when the same sentence is
 # about who may apply and does not read as a definition or bonus.
+# A title that is about people with disabilities as the applicants ("장애인 사무보조원 모집",
+# "중증장애인 생산직 채용") rather than a workplace or service for them. Wording that continues
+# into an institution or a service ("장애인복지관", "장애인 활동지원사", "장애인고용공단") is excluded.
+_TITLE_ABOUT = re.compile(
+    rf"{_NOT_AFTER_NON}(?!\s*(?:복지|활동|지원|재활|시설|센터|공단|단체|협회|고용|인식|교육|돌봄|보호|자립|"
+    r"도우미|일자리|직업|체육|거주|학교|특수|상담|부모|가족|사업|인권|정책|관련))"
+)
 _LIMITED = re.compile(rf"{_NOT_AFTER_NON}(?:\s*으로)?\s*(?:에\s*한(?:함|하여|정)|한정|제한)")
+_REGISTERED = re.compile(r"등록\s*장애인")
 _APPLY_CONTEXT = re.compile(r"지원|응시|채용|모집|자격")
 _DEFINITION = re.compile(r"^\W*장애인\s*[:：(]|가점|가산|인정|우대")
 _SENTENCE = re.compile(r"[.\n;]+")
@@ -46,10 +55,12 @@ def _texts(item, role):
 
 def disability_only(item, role):
     """True when the posting is restricted to applicants with a disability."""
-    if any(
-        _TITLE_EXCLUSIVE.search(value or "") for value in (item.get("title"), role.get("label"))
-    ):
-        return True
+    for value in (item.get("title"), role.get("label")):
+        value = value or ""
+        if _TITLE_EXCLUSIVE.search(value) or _TEXT_EXCLUSIVE.search(value):
+            return True
+        if "우대" not in value and _TITLE_ABOUT.search(value):
+            return True
     for text in _texts(item, role):
         for sentence in _SENTENCE.split(text or ""):
             if "우대" in sentence:
@@ -57,7 +68,7 @@ def disability_only(item, role):
             if _TEXT_EXCLUSIVE.search(sentence):
                 return True
             if (
-                _LIMITED.search(sentence)
+                (_LIMITED.search(sentence) or _REGISTERED.search(sentence))
                 and _APPLY_CONTEXT.search(sentence)
                 and not _DEFINITION.search(sentence)
             ):
