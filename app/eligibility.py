@@ -68,7 +68,12 @@ def disability_only(item, role):
 def _floor(text):
     """Minimum years a free-text experience requirement allows, or None when it states none."""
     text = text or ""
-    if re.search(r"신입(?!\s*(?:제외|불가))|경력\s*무관|경력\s*불문|무관", text):
+    # Only wording about *career* means "no requirement". "학력무관" or "성별무관" next to
+    # "경력 5년 이상" says nothing about career, and "신입 제외" or "신입 불가" excludes beginners.
+    if (
+        re.search(r"신입\s*(?:[·/,~]|또는|및|가능|환영)|경력\s*(?:무관|불문|관계\s*없)", text)
+        or re.fullmatch(r"\W*(?:신입|무관|관계\s*없음)\W*", text)
+    ):
         return 0
     over = re.search(r"(\d{1,2})\s*년\s*(?:이상|↑|부터|\+)", text)
     if over:
