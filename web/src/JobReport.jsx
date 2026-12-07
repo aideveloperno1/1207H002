@@ -98,6 +98,8 @@ export default function JobReport({
           접수 마감 · {b.deadlineLabel || (b.postingVersion || !b.end ? "원문 확인 필요" : date(b.end))}
           {b.checkedAt && <small> · 공고 확인 {when(b.checkedAt)}</small>}
         </div>
+        {b.commuteMatch && <p>추천 당시 출발지에서 직선 {(b.commuteMatch.meters / 1000).toFixed(1)}km
+          {" · "}{b.commuteMatch.minutes ? `대중교통 편도 ${b.commuteMatch.minutes}분` : "대중교통 시간 미확인"}</p>}
         {actions && <div className="report-actions">{actions}</div>}
       </header>
       <section className="report-section">

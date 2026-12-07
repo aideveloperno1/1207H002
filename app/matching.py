@@ -23,6 +23,8 @@ from . import (
     resume_sources,
 )
 from .errors import ApiError
+from . import commute_area
+from .commute_area import street_address
 from .experience_retrieval import MODEL, UNSUPPORTED, clean, encode, evidence, words
 from .public_cache import cached
 
@@ -96,28 +98,19 @@ def rank(items, rows):
     return sorted(choices, key=lambda x: x[0])
 
 
-def street_address(address):
-    value = " ".join(address.replace("서울특별시", "서울").split())
-    street = re.match(r"^(.+?(?:로|길)\s+\d+(?:-\d+)?)(?=\s|[,.(]|$)", value)
-    return street[1] if street else value
-
-
 async def point_for(address):
     query = street_address(address)
     if not 1 <= len(query) <= 150:
         return None
-    try:
-        places = (await kakao_map.places(kakao_map.PlaceSearch(query=query)))["places"]
-        return next((p for p in places if street_address(p["address"]) == query), None)
-    except ApiError:
-        return None
+    places = (await kakao_map.places(kakao_map.PlaceSearch(query=query)))["places"]
+    return next((p for p in places if street_address(p["address"]) == query), None)
 
 
 async def locations(item, role):
     result = []
     for address in dict.fromkeys(role["addresses"]):
         point = await cached(
-            ("geocode", address), lambda address=address: point_for(address)
+            ("geocode-v2", address), lambda address=address: point_for(address)
         )
         if point:
             result.append({**point, "confirmed": True})
@@ -299,15 +292,21 @@ async def select(uid, prefs, seen, scan):
         )
     page_budget = scan.get("pageBudget", 4)
     day = today().isoformat()
-    if scan.get("day") != day or scan.get("catalog") != "general-v1":
-        scan = {"day": day, "catalog": "general-v1", "pool": [], "more": True}
+    origin = prefs.get("point")
+    if not origin and prefs.get("origin"):
+        raise ApiError(422, "ORIGIN_POINT", "내 정보에서 출발지를 지도에 다시 지정해 주세요.")
+    if scan.get("day") != day or scan.get("catalog") != "commute-v1":
+        scan = {"day": day, "catalog": "commute-v1", "pool": [], "more": True}
     pool = [key for key in scan["pool"] if key not in seen]
     terms = job_catalog.search_terms(rows)
     window = [key for key in scan.get("window", []) if key in pool]
     while not window and len(pool) < 12 and scan["more"] and page_budget > 0:
         with measure(timings, "search"):
+            if origin and "workplacePrefixes" not in prefs:
+                prefs["workplacePrefixes"] = await asyncio.to_thread(commute_area.search_prefixes, origin)
             keys, cursor, more = await asyncio.to_thread(
-                job_catalog.page, terms, scan.get("cursor"), seen=seen
+                job_catalog.page, terms, scan.get("cursor"), seen=seen,
+                workplace_prefixes=prefs.get("workplacePrefixes")
             )
         pool.extend(key for key in keys if key not in seen and key not in pool)
         scan.update(cursor=cursor, more=more)
@@ -359,16 +358,28 @@ async def select(uid, prefs, seen, scan):
             excluded.add(role["id"])
         elif candidate["schedule"] != "필수 일정 겹침":
             viable.append(candidate)
-    commute_candidates = viable[:3] if prefs["point"] else []
+    if origin:
+        # Defer unchecked roles to the next batch. They must not reach the model
+        # or be marked rejected just because this batch's routing budget ran out.
+        deferred = {c["role"]["id"] for c in viable[3:]}
+        options = [c for c in options if c["role"]["id"] not in deferred]
+        viable = viable[:3]
+    commute_candidates = viable if origin else []
     with measure(timings, "geocode"):
         place_lists = await asyncio.gather(*(locations(c["item"], c["role"]) for c in commute_candidates))
     for c, places in zip(commute_candidates, place_lists):
-        c["places"] = places
+        c["places"] = commute_area.nearby_places(origin, places)
     positions = {
         p["address"]: p for c in viable[:3] for p in c["places"] if p["confirmed"]
     }
     with measure(timings, "transit"):
         routes = await commute.routes(prefs["point"], list(positions.values())[:3])
+    for c in commute_candidates:
+        c["places"] = [p for p in c["places"]
+                       if (routes.get(p["address"], {}).get("minutes") or 0) <= commute_area.MAX_MINUTES]
+        if not c["places"]:
+            excluded.add(c["role"]["id"])
+    viable = [c for c in viable if c["role"]["id"] not in excluded]
     for c in viable:
         c["routes"] = {
             p["address"]: routes[p["address"]]
@@ -436,7 +447,11 @@ async def build_draft(choice, commute_candidates, timings):
     c, doc, _ = choice
     if c not in commute_candidates:
         with measure(timings, "geocode"):
-            c["places"] = await locations(c["item"], c["role"])
+            try:
+                c["places"] = await locations(c["item"], c["role"])
+            except ApiError:
+                # A nationwide recommendation can still be read without a map pin.
+                c["places"] = []
     selected = sorted(
         (p for p in c["places"] if p["confirmed"]),
         key=lambda p: c["routes"].get(p["address"], {}).get("minutes") or 99999,
@@ -475,6 +490,8 @@ async def build_draft(choice, commute_candidates, timings):
         "schedule": c["schedule"],
         "regions": role["regions"],
         "remote": role["remote"],
-        "places": c["places"],
-        "destination": p,
+        "places": [{k: v for k, v in place.items() if k != "distanceMeters"} for place in c["places"]],
+        "destination": {k: v for k, v in p.items() if k != "distanceMeters"} if p else None,
+        "commuteMatch": ({"meters": p["distanceMeters"], "minutes": c.get("routes", {}).get(p["address"], {}).get("minutes")}
+                         if p and "distanceMeters" in p else None),
     }

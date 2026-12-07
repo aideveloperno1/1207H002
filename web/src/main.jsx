@@ -22,7 +22,7 @@ const sections = [
   "주변 숙소",
   "주변 부동산",
 ];
-function Cover({ state, user, onStart, working, finding }) {
+function Cover({ state, user, origin, onStart, working, finding }) {
   const hint = !user
     ? "로그인하면 내 경험으로 공고를 추천받을 수 있어요."
     : state && !state.hasDocument
@@ -49,8 +49,10 @@ function Cover({ state, user, onStart, working, finding }) {
           <em>일할 곳까지</em> 한눈에.
         </h1>
         <p>
-          이력서와 포트폴리오, 출발지와 일정을 바탕으로
-          <br className="desktop" /> 나에게 맞는 일자리 한 곳을 소개합니다.
+          {origin ? "내 경험과 맞는 근무지를 출발지 반경 30km에서 찾습니다."
+            : "이력서와 포트폴리오를 바탕으로 전국에서 일자리 한 곳을 소개합니다."}
+          <br className="desktop" />{origin ? "대중교통 시간이 확인되면 편도 60분 이내인 곳을 추천합니다."
+            : "출발지를 등록하면 주변 공고를 추천받을 수 있습니다."}
         </p>
         {finding ? (
           <a className="button primary hero-btn" href="#report">
@@ -384,7 +386,7 @@ function Workspace({ page }) {
             : <button className="primary" onClick={next}>{hasMore ? "남은 공고 이어서 찾기" : "내 공고 추천받기"}</button>}
         </main>
       ) : (
-        <Cover user={user} state={state} onStart={next} working={working} finding={!!run} />
+        <Cover user={user} origin={account.origin} state={state} onStart={next} working={working} finding={!!run} />
       )}
       {user && page === "home" && state && (
         <div className="record-menu">
