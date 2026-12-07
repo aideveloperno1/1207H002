@@ -21,6 +21,12 @@ const sections = [
   "가성비 식당",
   "주변 숙소",
   "주변 부동산",
+  "어린이집·유치원",
+];
+const howSteps = [
+  ["내 경험 등록", "이력서·포트폴리오 PDF를 올리거나 직접 작성해요."],
+  ["공고 한 건 추천", "내 경험과 맞는 이유와 함께 한 번에 한 건씩 보여줘요."],
+  ["저장하고 비교", "저장한 2~3건을 통근·식사·숙소·주거 기준으로 비교해요."],
 ];
 function Cover({ state, user, onStart, working, finding }) {
   const hint = !user
@@ -85,6 +91,15 @@ function Cover({ state, user, onStart, working, finding }) {
           ))}
         </ol>
       </aside>
+      <section className="how" aria-label="이용 방법">
+        {howSteps.map(([title, text], i) => (
+          <div key={title}>
+            <b>{i + 1}</b>
+            <h3>{title}</h3>
+            <p>{text}</p>
+          </div>
+        ))}
+      </section>
     </main>
   );
 }
@@ -359,11 +374,26 @@ function Workspace({ page }) {
       ) : user && page === "saved" ? (
         <Saved api={api} />
       ) : user && page === "report" && finding ? (
-        <main className="page" aria-busy="true">
-          <h1>{reportId ? "다른 공고를 찾고 있어요" : "추천 공고를 찾고 있어요"}</h1>
-          <p role="status">{request?.remaining < MAX_AUTO_CONTINUATIONS
-            ? "앞서 확인한 후보를 건너뛰고 다음 후보를 확인하고 있습니다."
-            : "이미 본 공고를 제외하고 내 경험과 맞는 공고를 확인하고 있습니다."}</p>
+        <main className="page finding" aria-busy="true">
+          <div className="finding-head">
+            <span className="spinner" aria-hidden="true" />
+            <div>
+              <h1>{reportId ? "다른 공고를 찾고 있어요" : "추천 공고를 찾고 있어요"}</h1>
+              <p role="status">{request?.remaining < MAX_AUTO_CONTINUATIONS
+                ? "앞서 확인한 후보를 건너뛰고 다음 후보를 확인하고 있습니다."
+                : "이미 본 공고를 제외하고 내 경험과 맞는 공고를 확인하고 있습니다."}</p>
+              <small>보통 10초 안팎이 걸려요. 이 화면에서 기다려 주세요.</small>
+            </div>
+          </div>
+          <ol className="finding-steps" aria-label="보고서에 담길 내용">
+            {sections.map((x, i) => (
+              <li key={x} style={{ "--i": i }}>
+                <span>{String(i + 1).padStart(2, "0")}</span>
+                <b>{x}</b>
+                <i className="bar" aria-hidden="true" />
+              </li>
+            ))}
+          </ol>
         </main>
       ) : user && page === "report" && body && body.id === state?.reportId ? (
         <main className="page">
