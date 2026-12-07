@@ -240,3 +240,30 @@ def test_strict_mode_keeps_operational_incident_wording(kwargs):
 def test_strict_mode_can_be_switched_off(monkeypatch):
     monkeypatch.setattr(e, "STRICT_DISABILITY_WORDING", False)
     assert e.allowed(*mention(title="장애인복지관 사회복지사", experience="경력 3년 이상"), 5)
+
+
+def test_a_queued_report_is_checked_with_the_full_rules():
+    report = {"title": "사무지원 직원 채용", "role": "사무", "documents": ["이력서, 장애인증명서 사본"], "duties": [], "requirements": []}
+    assert e.report_blocked(report)
+    assert not e.report_blocked({**report, "documents": ["이력서, 자기소개서"]})
+
+
+def test_angle_brackets_are_kept_and_only_html_tags_are_removed():
+    assert e.disability_only(*posting(title="<장애인 전용> 사무보조 채용"))
+    assert not e.disability_only(*posting(requirements=["<p>경력무관</p>"]))
+
+
+@pytest.mark.parametrize("text", ["장애 인지 및 대응 경험 보유자", "장애 인시던트 대응 SRE"])
+def test_incident_wording_with_a_space_is_not_disability(text):
+    assert not e.mentions_disability(*mention(title=text))
+
+
+@pytest.mark.parametrize("text", ["장애청년 인턴 모집", "헬스키퍼(안마사 자격증 소지자)"])
+def test_more_strict_wordings(text):
+    assert e.mentions_disability(*mention(title=text))
+
+
+def test_a_year_is_not_read_as_years_of_experience():
+    assert e.candidate_years([{"text": "2024년 차세대 시스템 구축에 참여"}]) is None
+    assert e.candidate_years([{"text": "2023년 근무"}]) is None
+    assert e.candidate_years([{"text": "백엔드 3년차 개발자"}]) == 3

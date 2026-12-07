@@ -57,8 +57,8 @@ def _texts(item, role):
 
 def _plain(value):
     """Text as a person reads it: no HTML tags or entities, no spaces inside 장 애 인."""
-    value = re.sub(r"<[^>]{1,40}>", " ", html.unescape(value or ""))
-    return re.sub(r"장\s*애\s*(인|우)", r"장애\1", value.replace("\xa0", " "))
+    value = re.sub(r"</?[A-Za-z][^>]{0,60}>", " ", html.unescape(value or ""))
+    return re.sub(r"장\s+애\s+(인|우)", r"장애\1", value.replace("\xa0", " "))
 
 
 def title_blocked(value):
@@ -104,7 +104,9 @@ def disability_only(item, role):
 # offered, whatever the wording. Set to False to go back to the narrower disability_only() rules.
 # IT "장애 대응/복구" and the like never match: the word must name a person or a status.
 STRICT_DISABILITY_WORDING = True
-_MENTION = re.compile(r"장애\s*(?:인|우|자|등급|유형|정도|등록|증명|복지|수당)|복지\s*카드|안마사")
+_MENTION = re.compile(
+    r"장애(?:[인우자]|\s*(?:등급|유형|정도|등록|증명|복지|수당|청년|학생|당사자))|복지\s*카드|안마사|헬스키퍼"
+)
 
 
 def mentions_disability(item, role):
@@ -116,6 +118,24 @@ def mentions_disability(item, role):
         values.extend(role.get(key) or [])
     values.extend(item.get("conditions") or [])
     return any(_MENTION.search(_plain(v)) for v in values if v)
+
+
+def report_blocked(report):
+    """The same checks for a report that was prepared earlier and is about to be shown."""
+    item = {
+        "title": report.get("title"),
+        "company": report.get("company"),
+        "conditions": report.get("conditions"),
+        "postingFacts": report.get("postingFacts"),
+    }
+    role = {
+        "label": report.get("role"),
+        "duties": report.get("duties"),
+        "requirements": report.get("requirements"),
+        "preferred": report.get("preferred"),
+        "documents": report.get("documents"),
+    }
+    return disability_only(item, role) or (STRICT_DISABILITY_WORDING and mentions_disability(item, role))
 
 
 def title_mentions(value):
@@ -155,8 +175,8 @@ def required_years(item, role):
 _YEAR_MONTH = re.compile(r"(\d{1,2})\s*년(?:\s*(\d{1,2})\s*개월)?")
 _STATED = re.compile(
     r"(?:총\s*)?경력\s*(\d{1,2})\s*년(?:\s*(\d{1,2})\s*개월)?"
-    r"|(\d{1,2})\s*년\s*차"
-    r"|(\d{1,2})\s*년\s*(?:간|동안)?\s*(?:근무|재직|실무)"
+    r"|(?<!\d)(\d{1,2})\s*년\s*차"
+    r"|(?<!\d)(\d{1,2})\s*년\s*(?:간|동안)?\s*(?:근무|재직|실무)"
 )
 _RANGE = re.compile(
     r"((?:19|20)\d{2})\s*[.\-/년]\s*(\d{1,2})\s*월?\s*[~\-–]\s*"
