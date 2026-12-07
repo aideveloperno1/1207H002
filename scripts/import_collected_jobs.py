@@ -1,4 +1,4 @@
-"""Snapshot, check, import and independently verify one Seoul collector batch."""
+"""Snapshot, check, import and independently verify a regional collector batch."""
 
 import argparse
 import json
@@ -12,7 +12,7 @@ from dotenv import dotenv_values
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .catalog_records import VERSION, digest, file_hash, read_snapshot
+from .catalog_records import REGIONS, VERSION, digest, file_hash, read_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRETS = ROOT / ".private" / "job-catalog"
@@ -28,7 +28,7 @@ def load_url(name, filename):
     return value
 
 
-def snapshot(source, batch, expected):
+def snapshot(source, batch, expected, region="서울", *, allow_partial=False):
     if not source.is_file():
         raise ValueError("Collector database does not exist")
     batch.mkdir(parents=True, exist_ok=False)
@@ -40,9 +40,10 @@ def snapshot(source, batch, expected):
         closing(sqlite3.connect(target)) as dst,
     ):
         src.backup(dst)
-    _, issues, counts = read_snapshot(target, expected)
+    _, issues, counts = read_snapshot(target, expected, region, allow_partial=allow_partial)
     manifest = dict(
-        region="서울",
+        region=region,
+        allow_partial=allow_partial,
         format_version=VERSION,
         expected=expected,
         sha256=file_hash(target),
@@ -62,14 +63,16 @@ def checked(batch):
     src = batch / "source.sqlite3"
     if manifest["format_version"] != VERSION or manifest["sha256"] != file_hash(src):
         raise ValueError("Snapshot or normalization version changed")
-    rows, issues, counts = read_snapshot(src, manifest["expected"])
+    rows, issues, counts = read_snapshot(src, manifest["expected"], manifest["region"],
+                                         allow_partial=manifest.get("allow_partial", False))
     if issues or any(manifest[k] != v for k, v in counts.items()):
         raise ValueError("Snapshot counts, normalized rows, or IDs changed")
     return manifest, rows
 
 
 def apply(db, batch, manifest, rows):
-    batch_id = f"seoul-v{VERSION}-{manifest['sha256']}"
+    label = "seoul" if manifest["region"] == "서울" else manifest["region"]
+    batch_id = f"{label}-v{VERSION}-{manifest['sha256']}"
     fields = list(rows[0])
     names = ",".join(fields)
     with db.transaction():
@@ -183,10 +186,10 @@ def verify(db, manifest, rows):
         "field_differences": differences,
     }
     if any(result[k] for k in ("missing", "extra", "duplicates", "field_differences")):
-        raise ValueError(f"Initial Seoul reconciliation failed: {result}")
+        raise ValueError(f"Regional reconciliation failed: {result}")
     result["eligible_now"] = db.execute(
         "SELECT count(*) FROM job_catalog.recommendable_jobs_v1 WHERE %s=ANY(regions)",
-        ("서울",),
+        (manifest["region"],),
     ).fetchone()[0]
     return result
 
@@ -196,13 +199,14 @@ def main():
     parser.add_argument("command", choices=["snapshot", "check", "apply", "verify"])
     parser.add_argument("--batch", "--out", type=Path, required=True)
     parser.add_argument("--sqlite", type=Path)
-    parser.add_argument("--region", choices=["서울"], default="서울")
+    parser.add_argument("--region", choices=REGIONS, default="서울")
+    parser.add_argument("--allow-partial", action="store_true", help="Import saved details from an unfinished scan")
     parser.add_argument("--expected", type=int, default=8448)
     args = parser.parse_args()
     if args.command == "snapshot":
         if not args.sqlite:
             parser.error("--sqlite is required for snapshot")
-        result = snapshot(args.sqlite, args.batch, args.expected)
+        result = snapshot(args.sqlite, args.batch, args.expected, args.region, allow_partial=args.allow_partial)
     else:
         manifest, rows = checked(args.batch)
         if args.command == "check":
