@@ -4,6 +4,7 @@ import FareRoutes, { FareRoutePicker } from "./FareRoutes.jsx";
 import LocationMap from "./LocationMap.jsx";
 import OriginMapEditor from "./OriginMapEditor.jsx";
 import PostingBrief from "./PostingBrief.jsx";
+import NearbyCare, { careLabels, useNearbyCare } from "./NearbyCare.jsx";
 
 export const won = (n) =>
   n == null ? "미확인" : Number(n).toLocaleString("ko-KR") + "원";
@@ -43,6 +44,7 @@ export default function JobReport({
     [message, setMessage] = useState(""),
     [changing, setChanging] = useState(false);
   const [selected, setSelected] = useState("");
+  const care = useNearbyCare(b.destination, map && Object.hasOwn(careLabels, layer));
   const pin = useCallback((id) => {
     setSelected(id);
     document
@@ -291,6 +293,7 @@ export default function JobReport({
           </section>
         );
       })}
+      <NearbyCare point={b.destination} care={care} />
       {b.destination && (
         <section className="report-section">
           <button onClick={() => setMap(!map)}>
@@ -299,18 +302,19 @@ export default function JobReport({
           {map && (
             <>
               <div className="pills">
-                {["transit", "meals", "stays"].map((k) => (
+                {["transit", "meals", "stays", ...Object.keys(careLabels)].map((k) => (
                   <button
                     key={k}
                     aria-pressed={layer === k}
                     onClick={() => setLayer(k)}
                   >
-                    {sources[k]}
+                    {sources[k] || careLabels[k]}
                   </button>
                 ))}
               </div>
               <LocationMap
                 destination={b.destination}
+                facilities={care.groups?.[layer]?.items}
                 origin={layer === "transit" ? b.originPoint : null}
                 route={layer === "transit" ? route : null}
                 restaurants={

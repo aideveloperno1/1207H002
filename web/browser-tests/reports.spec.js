@@ -41,9 +41,46 @@ test("프로필 등록부터 추천, 저장, 재조회, 비교, 초기화까지"
   await expect(usePdf).toBeChecked();
   await expect(page.locator("input[type=file]").first()).toBeEnabled();
   await page.getByRole("link", { name: "추천 홈으로" }).click();
+  const facilityRequests = [];
+  page.on("request", req => {
+    if (req.url().endsWith("/api/care/nearby")) facilityRequests.push(req.postDataJSON());
+  });
   await recommend.click();
   await expect(page.getByRole("heading", { name: "A 채용" })).toBeVisible();
+  expect(facilityRequests).toHaveLength(0);
   await expect(page.getByText("백반 · 6,000원")).toBeVisible();
+  const care = page.getByRole("region", { name: "근무지 주변 어린이집과 유치원" });
+  await care.scrollIntoViewIfNeeded();
+  await expect(care.locator("h3")).toHaveText([/어린이집/, /유치원/]);
+  await expect(care.locator("details").first()).toBeVisible();
+  await care.locator("summary").first().click();
+  await expect(care.locator("details[open]")).toContainText("자료 기준일");
+  const expanded = page.waitForResponse(r => r.url().endsWith("/api/care/nearby") && r.request().postDataJSON().radius === 3000);
+  await care.getByRole("button", { name: "3km" }).click();
+  expect((await expanded).ok()).toBe(true);
+  await expect(care.locator("details")).toHaveCount(6);
+  // A delayed 1km request must not replace the user's newer 3km result.
+  let finishOld;
+  const delayed = new Promise(resolve => { finishOld = resolve; });
+  const holdOld = async route => {
+    if (route.request().postDataJSON().radius === 1000) {
+      await delayed;
+      await route.fulfill({ status: 503, json: { message: "시험" } }).catch(() => {});
+    } else await route.continue();
+  };
+  await page.route("**/api/care/nearby", holdOld);
+  const oldRequest = page.waitForRequest(req => req.url().endsWith("/api/care/nearby") && req.postDataJSON().radius === 1000);
+  await care.getByRole("button", { name: "1km" }).click();
+  await oldRequest;
+  await care.getByRole("button", { name: "3km" }).click();
+  finishOld();
+  await expect(care.locator("details")).toHaveCount(6);
+  await expect(care.getByRole("alert")).toHaveCount(0);
+  await page.unroute("**/api/care/nearby", holdOld);
+  await page.getByRole("button", { name: "근무지 주변 지도 보기" }).click();
+  await page.getByRole("button", { name: "유치원", exact: true }).click();
+  await expect(page.getByRole("button", { name: "유치원", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "지도 닫기" }).click();
   const types = page.getByRole("group", { name: "숙박업소 유형" });
   const hotels = types.getByRole("button", { name: "호텔 2곳", exact: true });
   await expect(hotels).toHaveAttribute("aria-pressed", "true");
@@ -103,6 +140,10 @@ test("프로필 등록부터 추천, 저장, 재조회, 비교, 초기화까지"
   await page.reload();
   await expect(page.getByRole("heading", { name: "C 채용" })).toBeVisible();
   await page.getByRole("link", { name: "저장함", exact: true }).click();
+  await page.getByRole("button", { name: "A 채용", exact: true }).click();
+  await care.scrollIntoViewIfNeeded();
+  await expect(care.locator("details").first()).toBeVisible();
+  await page.getByRole("button", { name: "저장 목록으로" }).click();
   await page.getByRole("checkbox", { name: "A 채용 비교 선택" }).check();
   await page.getByRole("checkbox", { name: "C 채용 비교 선택" }).check();
   await page.getByRole("button", { name: "선택한 공고 비교" }).click();
