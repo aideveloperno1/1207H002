@@ -232,3 +232,94 @@ def test_same_batch_reuses_ranking_without_skipping_remaining_roles(monkeypatch)
     assert batches == [keys[:8], keys[8:]]
     assert calls == [tuple(keys)]
     assert not scan["pool"]
+
+
+def test_disability_only_and_over_experienced_postings_never_reach_the_model(monkeypatch):
+    rows = [
+        {"id": "c1", "document": "d1", "source": "resume", "kind": "personal",
+         "text": "백엔드 3년차 개발자. Python SQL reporting tools를 개발했다.", "vector": None},
+    ]
+    monkeypatch.setattr(matching, "excerpts", lambda uid: rows)
+    monkeypatch.setattr(matching.resume_sources, "check_before_model", lambda uid, selected: None)
+    monkeypatch.setattr(matching, "encode", lambda texts, mode: [None] * len(texts))
+
+    async def no_cache(key, fn):
+        return await fn()
+
+    monkeypatch.setattr(matching, "cached", no_cache)
+    monkeypatch.setattr(matching.job_catalog, "page", lambda terms, cursor, *, seen: (list("FMSD"), None, False))
+
+    def detail(key):
+        title, experience = {
+            "F": ("백엔드 개발자", "경력 3년 이상"),
+            "M": ("백엔드 개발자 (중급)", "경력 5년 이상"),
+            "S": ("백엔드 개발자 (특급)", "경력 10년 이상"),
+            "D": ("[장애인] 백엔드 개발자", "신입"),
+        }[key]
+        role = {
+            "id": key, "label": "백엔드", "duties": ["Python SQL reporting"], "requirements": [experience],
+            "preferred": [], "documents": [], "regions": ["서울"], "addresses": [], "remote": False,
+        }
+        return {
+            "id": key, "start": "20200101", "end": "20991231", "title": title,
+            "url": "https://example.org/" + key, "company": "공개 기관", "roles": [role],
+            "stages": [], "method": "", "postingFacts": {"experience": experience}, "conditions": [],
+        }
+
+    monkeypatch.setattr(matching.job_catalog, "details", lambda keys: [detail(k) for k in keys])
+    monkeypatch.setattr(matching, "calendar_for", AsyncMock(return_value=[]))
+
+    async def places(item, role):
+        return []
+
+    monkeypatch.setattr(matching, "locations", places)
+    monkeypatch.setattr(matching.commute, "routes", AsyncMock(return_value={}))
+    payloads = []
+
+    async def model(payload, *args, **kwargs):
+        payloads.append(payload)
+        return matching.RankedPicks(picks=[matching.Pick(option=0, excerpt=0, duty=0)])
+
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    monkeypatch.setattr(matching.agent, "generate", model)
+    report, scan = asyncio.run(
+        matching.select(1, {"origin": None, "reserve": False, "point": None, "connected": False}, set(), {})
+    )
+    assert report["posting"] == "F"
+    shown = payloads[-1]
+    assert [j["posting"] for j in shown["jobs"]] == ["F"]
+    assert shown["jobs"][0]["min_years"] == 3 and shown["candidate_years"] == 3
+    # The rejected postings leave the pool instead of being offered again later.
+    assert not {"M", "S", "D"} & set(scan["pool"])
+
+
+def _decide_with(monkeypatch, picks):
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    call = AsyncMock(return_value=matching.RankedPicks(picks=picks))
+    monkeypatch.setattr(matching.agent, "generate", call)
+    option = {
+        "role": {"label": "SQL", "requirements": []},
+        "item": {"id": "test", "title": "SQL 분석가"},
+        "duties": ["분석"],
+        "minutes": None,
+        "schedule": "미확인",
+    }
+    docs = [{"text": "I analyzed SQL data.", "kind": "personal"}]
+    return asyncio.run(matching.decide([option], docs)), call
+
+
+def test_no_suitable_posting_as_empty_list_or_minus_one_is_not_an_error(monkeypatch):
+    choices, call = _decide_with(monkeypatch, [])
+    assert choices == [] and call.await_count == 1
+    choices, call = _decide_with(monkeypatch, [matching.Pick(option=-1, excerpt=-1, duty=-1)])
+    assert choices == [] and call.await_count == 1  # no retry, no MODEL_OUTPUT error
+
+
+def test_a_real_pick_survives_next_to_a_minus_one_pick(monkeypatch):
+    choices, _ = _decide_with(
+        monkeypatch,
+        [matching.Pick(option=-1, excerpt=-1, duty=-1), matching.Pick(option=0, excerpt=0, duty=0)],
+    )
+    assert len(choices) == 1 and choices[0][2] == 0

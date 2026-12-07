@@ -1,0 +1,149 @@
+"""Rule checks that the model must not decide: disability-only postings and required career years."""
+
+import re
+from datetime import datetime, timedelta, timezone
+
+# Tier lines such as "중급: 경력 5년 이상". The model is also shown these, so keep one definition.
+TIER_EXPERIENCE = re.compile(
+    r"(?:초급|중급|고급|특급|주니어|시니어)"
+    r"\s*(?:\([^)\n]{1,30}\))?\s*[:：]?\s*"
+    r"(?:실무\s*)?경력\s*\d+\s*년\s*이상"
+)
+
+# A posting that only a person with a disability can apply to. "비장애인" and preference wording
+# ("장애인 우대") are not exclusive, and workplaces that serve people with disabilities
+# ("장애인복지관 사회복지사") are ordinary jobs.
+_NOT_AFTER_NON = r"(?<!비)장애인"
+_TITLE_EXCLUSIVE = re.compile(
+    rf"{_NOT_AFTER_NON}\s*(?:전용|특별\s*(?:채용|전형)|전형|(?:공개\s*)?채용|구분\s*모집|인턴|공채|대상)"
+    r"|[\[(【<]\s*장애인\s*[\])】>]"
+    rf"|{_NOT_AFTER_NON}\s*(?:직원|사원|근로자|인력)\s*(?:채용|모집)"
+)
+_TEXT_EXCLUSIVE = re.compile(
+    rf"지원\s*자격\s*[:：]?\s*{_NOT_AFTER_NON}"
+    rf"|{_NOT_AFTER_NON}(?:\s*으로)?\s*만\s*지원"
+    rf"|{_NOT_AFTER_NON}\s*(?:복지법|등록증|복지카드|증명서)[^\n.]{{0,20}}(?:소지자|해당자|등록자|대상)"
+    rf"|{_NOT_AFTER_NON}\s*등록\s*(?:자|대상)"
+    rf"|{_NOT_AFTER_NON}\s*전용"
+    rf"|{_NOT_AFTER_NON}\s*대상\s*(?:으로\s*)?(?:채용|모집|공고)"
+)
+# "…장애인에 한함" is also how public postings *define* the term for a preference or bonus
+# ("장애인: 「장애인복지법」에 따라 등록한 장애인에 한함"). Count it only when the same sentence is
+# about who may apply and does not read as a definition or bonus.
+_LIMITED = re.compile(rf"{_NOT_AFTER_NON}(?:\s*으로)?\s*(?:에\s*한(?:함|하여|정)|한정|제한)")
+_APPLY_CONTEXT = re.compile(r"지원|응시|채용|모집|자격")
+_DEFINITION = re.compile(r"^\W*장애인\s*[:：(]|가점|가산|인정|우대")
+_SENTENCE = re.compile(r"[.\n;]+")
+
+
+def _texts(item, role):
+    facts = item.get("postingFacts") or {}
+    yield from (role.get("requirements") or [])
+    yield from (role.get("duties") or [])
+    yield from (item.get("conditions") or [])
+    yield from (facts.get("experience"), facts.get("education"))
+
+
+def disability_only(item, role):
+    """True when the posting is restricted to applicants with a disability."""
+    if any(
+        _TITLE_EXCLUSIVE.search(value or "") for value in (item.get("title"), role.get("label"))
+    ):
+        return True
+    for text in _texts(item, role):
+        for sentence in _SENTENCE.split(text or ""):
+            if "우대" in sentence:
+                continue
+            if _TEXT_EXCLUSIVE.search(sentence):
+                return True
+            if (
+                _LIMITED.search(sentence)
+                and _APPLY_CONTEXT.search(sentence)
+                and not _DEFINITION.search(sentence)
+            ):
+                return True
+    return False
+
+
+def _floor(text):
+    """Minimum years a free-text experience requirement allows, or None when it states none."""
+    text = text or ""
+    # Only wording about *career* means "no requirement". "학력무관" or "성별무관" next to
+    # "경력 5년 이상" says nothing about career, and "신입 제외" or "신입 불가" excludes beginners.
+    if (
+        re.search(r"신입\s*(?:[·/,~]|또는|및|가능|환영)|경력\s*(?:무관|불문|관계\s*없)", text)
+        or re.fullmatch(r"\W*(?:신입|무관|관계\s*없음)\W*", text)
+    ):
+        return 0
+    over = re.search(r"(\d{1,2})\s*년\s*(?:이상|↑|부터|\+)", text)
+    if over:
+        return int(over[1])
+    spans = re.search(r"(\d{1,2})\s*[~\-–]\s*\d{1,2}\s*년", text)
+    if spans:
+        return int(spans[1])
+    plain = re.search(r"경력\s*(\d{1,2})\s*년", text)
+    return int(plain[1]) if plain else None
+
+
+def required_years(item, role):
+    """Lowest career requirement among the posting's stated levels, or None if none is stated."""
+    facts = item.get("postingFacts") or {}
+    values = [_floor(facts.get("experience"))]
+    for tier in TIER_EXPERIENCE.findall(" ".join(role.get("duties") or [])):
+        values.append(_floor(tier))
+    values = [v for v in values if v is not None]
+    return min(values) if values else None
+
+
+_YEAR_MONTH = re.compile(r"(\d{1,2})\s*년(?:\s*(\d{1,2})\s*개월)?")
+_STATED = re.compile(
+    r"(?:총\s*)?경력\s*(\d{1,2})\s*년(?:\s*(\d{1,2})\s*개월)?"
+    r"|(\d{1,2})\s*년\s*차"
+    r"|(\d{1,2})\s*년\s*(?:간|동안)?\s*(?:근무|재직|실무)"
+)
+_RANGE = re.compile(
+    r"((?:19|20)\d{2})\s*[.\-/년]\s*(\d{1,2})\s*월?\s*[~\-–]\s*"
+    r"(?:((?:19|20)\d{2})\s*[.\-/년]\s*(\d{1,2})|현재|재직\s*중)"
+)
+_WORK = re.compile(r"근무|재직|입사|퇴사|회사|경력|인턴|개발자|엔지니어|사원|대리")
+_NOT_WORK = re.compile(r"교육|훈련|수료|학교|대학|과정|부트캠프|학원|졸업|재학|프로젝트")
+
+
+def candidate_years(rows, today=None):
+    """Career years the resume states or dates show, or None when it says nothing."""
+    now = today or datetime.now(timezone(timedelta(hours=9)))
+    this_month = now.year * 12 + now.month - 1
+    stated = []
+    months = set()
+    for row in rows:
+        text = row.get("text") or ""
+        for m in _STATED.finditer(text):
+            years = m[1] or m[3] or m[4]
+            extra = m[2] if m[1] else None
+            stated.append(int(years) + (int(extra) / 12 if extra else 0))
+        if _WORK.search(text) and not _NOT_WORK.search(text):
+            for m in _RANGE.finditer(text):
+                start = int(m[1]) * 12 + int(m[2]) - 1
+                end = (int(m[3]) * 12 + int(m[4]) - 1) if m[3] else this_month
+                months.update(range(start, end))  # "2021.03 ~ 2024.03" is 36 months
+    ranged = len(months) / 12 if months else None
+    values = [v for v in (max(stated, default=None), ranged) if v is not None]
+    return max(values) if values else None
+
+
+# Without a stated career length, a posting that clearly asks for several years is not a fit.
+UNKNOWN_YEARS_LIMIT = 3
+
+
+def experience_ok(item, role, years):
+    need = required_years(item, role)
+    if need is None or need <= 0:
+        return True
+    if years is None:
+        return need < UNKNOWN_YEARS_LIMIT
+    return need <= years
+
+
+def allowed(item, role, years):
+    """Whether the role may be offered to this applicant at all."""
+    return not disability_only(item, role) and experience_ok(item, role, years)

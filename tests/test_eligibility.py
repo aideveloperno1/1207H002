@@ -1,0 +1,125 @@
+import pytest
+
+from app import eligibility as e
+
+
+def posting(title="백엔드 개발자", experience="", duties=(), requirements=(), conditions=()):
+    role = {
+        "label": "개발",
+        "duties": list(duties),
+        "requirements": list(requirements),
+    }
+    item = {
+        "title": title,
+        "conditions": list(conditions),
+        "postingFacts": {"experience": experience, "education": ""},
+    }
+    return item, role
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"title": "[장애인] 전산 사무직 채용"},
+        {"title": "2026 장애인 특별채용 (정규직)"},
+        {"title": "백엔드 개발자 (장애인 전용)"},
+        {"title": "경력 개발자 장애인 구분모집"},
+        {"requirements": ["지원자격: 장애인복지법상 등록 장애인"]},
+        {"requirements": ["지원자격: 「장애인복지법」에 따라 등록한 장애인에 한함"]},
+        {"requirements": ["응시자격 : 장애인복지법상 등록 장애인에 한하여 응시 가능"]},
+        {"title": "행정 9급 장애인 구분모집"},
+        {"requirements": ["장애인 등록자에 한함"]},
+        {"duties": ["장애인 대상 채용입니다. 복지카드 소지자"]},
+    ],
+)
+def test_disability_only_postings_are_detected(kwargs):
+    assert e.disability_only(*posting(**kwargs))
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"title": "장애인복지관 사회복지사 채용"},
+        {"title": "장애인 활동지원사 모집"},
+        {"title": "장애인 직업재활 교사"},
+        {"requirements": ["장애인 우대", "보훈 취업지원 대상자 우대"]},
+        {"requirements": ["비장애인과 동일한 기준으로 평가"]},
+        {"conditions": ["장애인 의무고용 사업장"]},
+        {"title": "백엔드 개발자", "duties": ["API 설계", "DB 설계"]},
+        # Public postings define the term for a bonus; that does not restrict who may apply.
+        {"title": "연구원 2차 공개채용", "duties": ["장애인 : 「장애인복지법」 제2조에 따라 등록한 장애인에 한함"]},
+        {"title": "연구원 채용", "duties": ["장애인 가점 : 장애인복지법에 따라 등록한 장애인에 한함"]},
+        {"title": "서울특별시장애인일자리센터 직원 채용 공고"},
+    ],
+)
+def test_ordinary_postings_are_not_flagged(kwargs):
+    assert not e.disability_only(*posting(**kwargs))
+
+
+@pytest.mark.parametrize(
+    "experience,duties,expected",
+    [
+        ("신입", (), 0),
+        ("경력무관", (), 0),
+        ("신입·경력", (), 0),
+        ("신입 또는 경력 3년 이상", (), 0),
+        ("경력 3년 이상", (), 3),
+        ("경력 5년 이상 (학력무관)", (), 5),
+        ("경력 5년 이상 / 성별무관", (), 5),
+        ("신입 제외 경력 3년 이상", (), 3),
+        ("경력 3년 이상 신입 불가", (), 3),
+        ("경력 5년 이상 (신입사원 지도)", (), 5),
+        ("학력무관", (), None),
+        ("관계없음", (), 0),
+        ("경력 5년↑", (), 5),
+        ("경력 3~5년", (), 3),
+        ("경력 3년", (), 3),
+        ("", (), None),
+        ("경력 10년 이상", ("초급: 경력 3년 이상 / 중급: 경력 5년 이상 / 특급: 경력 10년 이상",), 3),
+        ("", ("중급 경력 5년 이상", "특급(책임) 경력 10년 이상"), 5),
+    ],
+)
+def test_required_years_uses_the_lowest_stated_level(experience, duties, expected):
+    assert e.required_years(*posting(experience=experience, duties=duties)) == expected
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("백엔드 3년차 개발자", 3),
+        ("총 경력 4년 6개월", 4.5),
+        ("경력 2년", 2),
+        ("2021.03 ~ 2024.03 ㈜가나 백엔드 개발자 근무", 3),
+        ("2021.03 ~ 2022.03 ㈜가나 근무, 2021.09 ~ 2022.09 ㈜다라 근무", 1.5),
+        ("2023.03 ~ 2023.08 부트캠프 교육 과정 수료", None),
+        ("SQL 보고서를 설계했다", None),
+    ],
+)
+def test_candidate_years(text, expected):
+    years = e.candidate_years([{"text": text}])
+    assert years == pytest.approx(expected) if expected is not None else years is None
+
+
+def test_three_year_backend_developer_does_not_get_mid_and_senior_only_postings():
+    """중급 5년·특급 10년 이상만 모집하는 공고는 3년차에게 제안하지 않는다."""
+    mid = posting(experience="경력 5년 이상")
+    senior = posting(experience="경력 10년 이상")
+    open_to_three = posting(experience="경력 3년 이상")
+    entry = posting(experience="신입·경력")
+    tiers = posting(experience="", duties=["초급 경력 3년 이상", "중급 경력 5년 이상", "특급 경력 10년 이상"])
+    assert not e.allowed(*mid, 3)
+    assert not e.allowed(*senior, 3)
+    assert e.allowed(*open_to_three, 3)
+    assert e.allowed(*entry, 3)
+    assert e.allowed(*tiers, 3)  # the 초급 level is within reach
+    assert not e.allowed(*tiers, 2)
+
+
+def test_without_a_stated_career_length_only_clearly_junior_postings_pass():
+    assert e.allowed(*posting(experience="경력무관"), None)
+    assert e.allowed(*posting(experience="경력 1년 이상"), None)
+    assert not e.allowed(*posting(experience="경력 5년 이상"), None)
+
+
+def test_disability_only_postings_are_never_allowed():
+    assert not e.allowed(*posting(title="[장애인] 개발자", experience="신입"), 10)
