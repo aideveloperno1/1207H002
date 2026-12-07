@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Header, Response
 from pydantic import BaseModel, Field
 
 from . import accounts, eligibility, job_catalog, llm, matching, model_consent, reports, storage, resume_sources
+from . import recommendation_trace
 from .errors import ApiError
 
 router = APIRouter(prefix="/api")
@@ -263,6 +264,10 @@ def current_run(db, uid, rid):
 
 
 async def generate(uid, rid, prefs, seen, scan):
+    return await recommendation_trace.capture(_generate(uid, rid, prefs, seen, scan))
+
+
+async def _generate(uid, rid, prefs, seen, scan):
     try:
         if scan.get("prepared"):
             # Only queued postings with dated stages and a connected calendar get here.
@@ -289,7 +294,10 @@ async def generate(uid, rid, prefs, seen, scan):
                 return
             if choice and not job_catalog.confirm(choice, db):
                 raise ApiError(409, "CLOSED", "조회 중 공고 내용이나 접수 상태가 바뀌었습니다. 다시 시도해 주세요.")
-            outcome = finish(db, uid, rid, c, prefs, scan, choice, run["stamp"])
+            with recommendation_trace.stage("Save recommendation"):
+                outcome = finish(db, uid, rid, c, prefs, scan, choice, run["stamp"])
+            if choice:
+                recommendation_trace.selected(choice["posting"])
             if choice and os.getenv("VERCEL") == "1":
                 attach_report(db, uid, outcome, choice)
         if choice and os.getenv("VERCEL") != "1":
