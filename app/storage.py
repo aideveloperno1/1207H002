@@ -61,7 +61,7 @@ def stamp(db, uid):
             WHERE p.uid=? ORDER BY d.id""", (uid,),
     ).fetchall()
     documents = [(row[2], row[3]) for row in rows if row[2] is not None]
-    return sha256(repr((rows[0][0], documents, rows[0][1])).encode()).hexdigest()
+    return sha256(repr(("commute-v1", rows[0][0], documents, rows[0][1])).encode()).hexdigest()
 
 
 def record(db, uid, key, saved=False):
@@ -89,5 +89,6 @@ def redact(db, uid, *, document=None, origin=False):
                     "message": "출발지를 등록해 주세요.",
                 }
                 body.pop("originPoint", None)
+                body.pop("commuteMatch", None)
                 body["routeIndex"] = 0
             db.execute(f"UPDATE {table} SET body=? WHERE id=?", (dump(body), row["id"]))

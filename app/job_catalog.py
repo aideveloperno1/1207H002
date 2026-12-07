@@ -9,6 +9,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from .errors import ApiError
+from .commute_area import district
 from .experience_retrieval import words
 from .pg_pool import connection_pool
 
@@ -42,18 +43,24 @@ def search_terms(documents):
     return [term for term, _ in counts.most_common(24)]
 
 
-def page(terms, cursor, limit=40, *, seen=()):
+def page(terms, cursor, limit=40, *, seen=(), workplace_prefixes=None):
     # Rank across the entire eligible catalog before paging. The cursor contains only score and public ID.
     score, last = cursor if cursor else (2**31 - 1, "")
-    exclude_seen = "WHERE posting_key <> ALL(%s::text[])" if seen else ""
-    filters = (sorted(seen),) if seen else ()
+    conditions, filters = [], []
+    if workplace_prefixes is not None:
+        conditions.append("regexp_replace(workplace, '[[:space:]]+', ' ', 'g') LIKE ANY(%s::text[])")
+        filters.append(workplace_prefixes)
+    if seen:
+        conditions.append("posting_key <> ALL(%s::text[])")
+        filters.append(sorted(seen))
+    where = "WHERE " + " AND ".join(conditions) if conditions else ""
     rows = read(
         f"""WITH ranked AS MATERIALIZED (
         SELECT posting_key, coalesce((SELECT sum(
             (strpos(lower(title),t)>0)::int*4 +
             (strpos(lower(occupation),t)>0)::int*5 +
             (strpos(lower(search_text),t)>0)::int)
-            FROM unnest(%s::text[]) t),0) AS score FROM {VIEW} {exclude_seen})
+            FROM unnest(%s::text[]) t),0) AS score FROM {VIEW} {where})
         SELECT posting_key,score FROM ranked WHERE score<%s OR (score=%s AND posting_key>%s)
         ORDER BY score DESC,posting_key LIMIT %s""",
         (terms, *filters, score, score, last, limit + 1),
@@ -66,7 +73,7 @@ def page(terms, cursor, limit=40, *, seen=()):
 def report_item(r):
     pk = r["posting_key"]
     address = r["workplace"]
-    district = re.search(r"서울(?:특별시)?\s+([가-힣]+구)", address or "")
+    area = district(address)
     duties = [
         s.strip()
         for s in re.split(r"\s*\n+\s*|(?<=[.!?])\s+", r["duties"] or "")
@@ -121,7 +128,7 @@ def report_item(r):
                 "requirements": list(dict.fromkeys(required + licence)),
                 "preferred": preferred,
                 "documents": [r["documents"]] if r["documents"] else [],
-                "regions": ["서울 " + district[1]] if district else [],
+                "regions": [area] if area else [],
                 "addresses": [address] if address else [],
                 "remote": False,
             }

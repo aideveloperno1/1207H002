@@ -1,4 +1,4 @@
-"""Validate a Seoul collector snapshot and project it into the public catalog."""
+"""Validate a regional collector snapshot and project its saved jobs into the catalog."""
 
 import json
 import re
@@ -9,6 +9,7 @@ from hashlib import sha256
 from urllib.parse import parse_qs, urlsplit
 
 VERSION = 1
+REGIONS = "서울 부산 대구 인천 광주 대전 울산 세종 경기 강원 충북 충남 전북 전남 경북 경남 제주".split()
 KST = timezone(timedelta(hours=9))
 FIELDS = (
     "company",
@@ -62,20 +63,21 @@ def deadline(value):
     return "fixed", (dt + timedelta(hours=hour, minutes=minute)).astimezone(UTC)
 
 
-def normalize(pk, raw):
+def normalize(pk, raw, region="서울"):
     r = json.loads(raw)
     if (
         r["id"] != pk
         or not pk
         or r["source"] != "work24_general"
-        or r["search_region"] != "서울"
+        or region not in REGIONS
+        or r["search_region"] != region
     ):
         raise ValueError("record_identity")
     url = urlsplit(r["url"])
     query = parse_qs(url.query)
     if (
         url.scheme != "https"
-        or url.netloc != "www.work24.go.kr"
+        or url.netloc not in {"www.work24.go.kr", "m.work24.go.kr"}
         or url.path != "/wk/a/b/1500/empDetailAuthView.do"
         or query.get("wantedAuthNo") != [pk]
         or query.get("infoTypeCd") != ["VALIDATION"]
@@ -88,8 +90,9 @@ def normalize(pk, raw):
     values = {
         k: REDACT.sub("[연락처 제외]", (r.get(k) or "").strip()) or None for k in FIELDS
     }
-    if not all(values[k] for k in ("company", "title", "occupation")):
+    if not all(values[k] for k in ("title", "occupation")):
         raise ValueError("missing_identity")
+    values["company"] = values["company"] or "기업명 미기재"
     address = values["workplace"] or ""
     values["remote_possible"] = address.startswith("재택근무 가능")
     if values["remote_possible"]:
@@ -112,30 +115,33 @@ def normalize(pk, raw):
     )
 
 
-def read_snapshot(path, expected):
+def read_snapshot(path, expected, region="서울", *, allow_partial=False):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
         if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
             raise ValueError("SQLite integrity check failed")
-        listed, total = db.execute(
-            "SELECT listed,latest_total FROM seoul_scan WHERE id=1"
-        ).fetchone()
-        statuses = dict(
-            db.execute("SELECT status,count(*) FROM seoul_queue GROUP BY status")
-        )
+        db.row_factory = sqlite3.Row
+        queue, scan = ("seoul_queue", "seoul_scan") if region == "서울" else ("queue", "scan")
+        progress = dict(db.execute(f"SELECT * FROM {scan} WHERE id=1").fetchone())
+        listed = progress.get("listed", progress.get("done"))
+        column = "status" if "listed" in progress else "state"
+        statuses = dict(db.execute(f"SELECT {column},count(*) FROM {queue} GROUP BY {column}"))
+        total = progress.get("latest_total", progress.get("total", sum(statuses.values())))
         saved = {
-            r[0] for r in db.execute("SELECT id FROM seoul_queue WHERE status='saved'")
+            r[0] for r in db.execute(f"SELECT id FROM {queue} WHERE {column}='saved'")
         }
         details = dict(db.execute("SELECT id,record FROM jobs"))
-        if not listed or statuses != {"saved": expected} or saved != details.keys():
+        if (not allow_partial and (not listed or statuses != {"saved": expected})) or (
+            len(saved) != expected or saved != details.keys() or not saved
+        ):
             raise ValueError(
                 "Collector queue and detail IDs do not match the expected complete batch"
             )
         rows, issues = [], []
         for pk in sorted(saved):
             try:
-                rows.append(normalize(pk, details[pk]))
+                rows.append(normalize(pk, details[pk], region))
             except (ValueError, KeyError, TypeError, AttributeError) as exc:
                 issues.append({"id": pk, "error": type(exc).__name__})
         return (

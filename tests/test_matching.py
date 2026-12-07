@@ -43,8 +43,9 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
             "company": "공개 기관",
         }
 
-    def page(terms, cursor, *, seen):
+    def page(terms, cursor, *, seen, workplace_prefixes):
         assert seen == {"shown"}
+        assert workplace_prefixes
         return list("ABCD"), None, False
 
     monkeypatch.setattr(matching.job_catalog, "page", page)
@@ -114,7 +115,7 @@ def test_profile_calendar_and_commute_enter_the_model_choice(monkeypatch):
             {
                 "origin": "private origin",
                 "reserve": reserve,
-                "point": {"closest": closest},
+                "point": {"closest": closest, "address": "서울 중구", "lat": 37, "lng": 127},
                 "connected": True,
             },
             {"shown"},
@@ -247,7 +248,7 @@ def test_disability_only_and_over_experienced_postings_never_reach_the_model(mon
         return await fn()
 
     monkeypatch.setattr(matching, "cached", no_cache)
-    monkeypatch.setattr(matching.job_catalog, "page", lambda terms, cursor, *, seen: (list("FMSD"), None, False))
+    monkeypatch.setattr(matching.job_catalog, "page", lambda terms, cursor, *, seen, workplace_prefixes: (list("FMSD"), None, False))
 
     def detail(key):
         title, experience = {

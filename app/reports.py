@@ -266,6 +266,7 @@ async def destination(rid: str, change: Destination, user=Depends(accounts.owner
         if body["remote"]:
             raise ApiError(422, "REMOTE", "원격 근무 공고입니다.")
         body["destination"] = change.point.model_dump()
+        body.pop("commuteMatch", None)
         setup(body)
         persist(db, uid, body)
         result = view(db, uid, body)

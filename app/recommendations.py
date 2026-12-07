@@ -200,7 +200,8 @@ def finish(db, uid, rid, c, prefs, scan, choice, stamp):
         result = {
             "message": "다음 후보를 이어서 확인할 수 있습니다."
             if status == "continue"
-            else "현재 추천할 공고를 모두 확인했어요."
+            else ("출발지 주변에서 현재 조건에 맞는 공고를 모두 확인했어요."
+                  if prefs.get("point") else "현재 추천할 공고를 모두 확인했어요.")
         }
         if status == "continue":
             result["nextVersion"] = c["version"] + 1
