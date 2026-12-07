@@ -173,3 +173,30 @@ def test_title_blocked_catches_a_queued_report_title():
     assert e.title_blocked("장애인 사무보조원 모집")
     assert not e.title_blocked("백엔드 개발자")
     assert not e.title_blocked(None)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"title": "장 애 인 전용 채용"},
+        {"title": "장애인&nbsp;전용 채용"},
+        {"requirements": ["<p>지원자격: 장애인</p>"]},
+        {"requirements": ["장애인 제한경쟁 채용"]},
+        {"requirements": ["장애인 전형이며 비장애인은 지원할 수 없습니다"]},
+        {"title": "장애우 채용"},
+    ],
+)
+def test_spaced_html_and_alternate_wordings_are_detected(kwargs):
+    assert e.disability_only(*posting(**kwargs))
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"title": "서비스 장애 대응 및 복구 담당 엔지니어"},
+        {"requirements": ["장기 근속자 우대, 애견 동반 가능"]},
+        {"requirements": ["장애인·비장애인 구분 없이 지원 가능"]},
+    ],
+)
+def test_ordinary_wording_with_similar_words_is_kept(kwargs):
+    assert not e.disability_only(*posting(**kwargs))

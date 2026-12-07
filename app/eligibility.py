@@ -1,5 +1,6 @@
 """Rule checks that the model must not decide: disability-only postings and required career years."""
 
+import html
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -13,7 +14,7 @@ TIER_EXPERIENCE = re.compile(
 # A posting that only a person with a disability can apply to. "비장애인" and preference wording
 # ("장애인 우대") are not exclusive, and workplaces that serve people with disabilities
 # ("장애인복지관 사회복지사") are ordinary jobs.
-_NOT_AFTER_NON = r"(?<!비)장애인"
+_NOT_AFTER_NON = r"(?<!비)장애[인우]"
 _TITLE_EXCLUSIVE = re.compile(
     rf"{_NOT_AFTER_NON}\s*(?:전용|특별\s*(?:채용|전형)|전형|(?:공개\s*)?채용|구분\s*모집|인턴|공채|대상)"
     r"|[\[(【<]\s*장애인\s*[\])】>]"
@@ -24,7 +25,8 @@ _TEXT_EXCLUSIVE = re.compile(
     rf"|{_NOT_AFTER_NON}(?:\s*으로)?\s*만\s*지원"
     rf"|{_NOT_AFTER_NON}\s*(?:복지법|등록증|복지카드|증명서)[^\n.]{{0,20}}(?:소지자|해당자|등록자|대상)"
     rf"|{_NOT_AFTER_NON}\s*등록\s*(?:자|대상)"
-    rf"|{_NOT_AFTER_NON}\s*전용"
+    rf"|{_NOT_AFTER_NON}\s*(?:전용|제한\s*경쟁|구분\s*모집|특별\s*(?:채용|전형)|전형)"
+    r"|비\s*장애인(?:은|은\s*)?\s*(?:지원|응시)\s*(?:할\s*수\s*없|불가|제한)"
     rf"|{_NOT_AFTER_NON}\s*대상\s*(?:으로\s*)?(?:채용|모집|공고)"
     rf"|(?:모집|지원|응시|채용)\s*(?:대상|자격)\s*[:：]?\s*(?:[^\n.;]{{0,15}}[,·/]\s*)?{_NOT_AFTER_NON}"
 )
@@ -53,9 +55,15 @@ def _texts(item, role):
     yield from (facts.get("experience"), facts.get("education"))
 
 
+def _plain(value):
+    """Text as a person reads it: no HTML tags or entities, no spaces inside 장 애 인."""
+    value = re.sub(r"<[^>]{1,40}>", " ", html.unescape(value or ""))
+    return re.sub(r"장\s*애\s*(인|우)", r"장애\1", value.replace("\xa0", " "))
+
+
 def title_blocked(value):
     """True when a posting title alone says only applicants with a disability may apply."""
-    value = value or ""
+    value = _plain(value)
     if _TITLE_EXCLUSIVE.search(value) or _TEXT_EXCLUSIVE.search(value):
         return True
     return "우대" not in value and bool(_TITLE_ABOUT.search(value))
@@ -74,11 +82,11 @@ def disability_only(item, role):
     if any(title_blocked(value) for value in (item.get("title"), role.get("label"))):
         return True
     for text in role.get("documents") or []:
-        for sentence in _SENTENCE.split(text or ""):
+        for sentence in _SENTENCE.split(_plain(text)):
             if _PROOF_DOCUMENT.search(sentence) and not _OPTIONAL_DOCUMENT.search(sentence):
                 return True
     for text in _texts(item, role):
-        for sentence in _SENTENCE.split(text or ""):
+        for sentence in _SENTENCE.split(_plain(text)):
             if "우대" in sentence:
                 continue
             if _TEXT_EXCLUSIVE.search(sentence):
