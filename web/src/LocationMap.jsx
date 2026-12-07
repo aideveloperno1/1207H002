@@ -29,7 +29,7 @@ export function loadMaps(key){
 const none = [];
 
 export default function LocationMap({destination, origin, route, apiKey, candidates=none, restaurants=none,
-  lodgings=none,selectedLodging='',onLodging,
+  lodgings=none,facilities=none,selectedLodging='',onLodging,
   onLocation, onCandidate, onRestaurant, selected='', onKey, label='방문지 지도', fallback}){
   const container = useRef(null), buttons = useRef(new Map());
   const [view,setView] = useState(null), [failed,setFailed] = useState(false);
@@ -88,6 +88,7 @@ export default function LocationMap({destination, origin, route, apiKey, candida
     else if(last)pin({lat:last[0],lng:last[1]},'목적지');
     if(origin)pin(origin,'출발지');
     else if(first)pin({lat:first[0],lng:first[1]},'출발지');
+    for(const facility of facilities)pin(facility,facility.name);
     for(const leg of route?.legs || none){
       const walking=leg.mode==='WALK';
       for(const path of leg.paths || none){
@@ -151,7 +152,7 @@ export default function LocationMap({destination, origin, route, apiKey, candida
     fit();
     fitRoute.current=fit;
     return ()=>{fitRoute.current=null;disposers.forEach(remove=>remove());layers.forEach(layer=>layer.setMap(null));buttons.current.clear()};
-  },[view,destination,origin,route,stops,candidates,restaurants,lodgings,onLodging,onCandidate,onLocation,onRestaurant]);
+  },[view,destination,origin,route,stops,candidates,restaurants,lodgings,facilities,onLodging,onCandidate,onLocation,onRestaurant]);
   useEffect(()=>{
     for(const [id,button] of buttons.current)button.setAttribute('aria-pressed',String(id===(selectedLodging||selected)));
     const place=lodgings.find(item=>item.id===selectedLodging);

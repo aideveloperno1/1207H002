@@ -312,6 +312,14 @@ ol {
   border-top: 5px solid var(--green);
   background: #f1f5eb;
 }
+.care-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.care-heading h2, .care-heading .pills { margin: 0; }
+.care-group { margin-top: 1.3rem; }
+.care-group h3 { margin: 0 0 .35rem; }
+.care-group details { padding: .65rem 0; border-bottom: 1px solid var(--line); }
+.care-group summary { cursor: pointer; overflow-wrap: anywhere; }
+.care-group details p { margin: .45rem 0; }
+.care-group .at { display: block; margin-top: .55rem; }
 .report-head h1 {
   font-size: clamp(1.7rem, 4vw, 2.6rem);
 }
